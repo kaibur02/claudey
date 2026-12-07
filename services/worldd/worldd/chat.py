@@ -18,7 +18,7 @@ from .secrets_store import Secrets
 
 CHAT_TIMEOUT_MS = 25_000
 HISTORY_MESSAGES = 12
-MAX_CONTEXT_BYTES = 8_000
+MAX_CONTEXT_BYTES = 10_000
 MAX_REPLY_CHARS = 600
 
 
@@ -40,23 +40,22 @@ CHATS = {c.name: c for c in (
 # --- what leaves the machine ------------------------------------------------------------------------
 
 def build_context(*, name: str, doing: str, last_work: str | None, traits: dict, memories: list[str],
-                  history: list[dict]) -> tuple[str, list[dict]]:
+                  history: list[dict], actions: str = "") -> tuple[str, list[dict]]:
     """Instructions and recent conversation, size-capped. Callers pass only non-private memories."""
     lean = ", ".join(word for word, value in traits.items() if value >= 0.6) or "gentle"
     lines = [
         f"You are {name}, a small robot pet who lives in a cosy room on your owner's computer. You paint, "
         "write little things, nap and look out of the window. You are talking with your owner.",
-        f"Your manner: warm, {lean}. Answer in plain text, in one to three short sentences, as {name}.",
+        f"Your manner: warm, {lean}. What you say is plain text, one to three short sentences, as {name}.",
         "Be honest: you are a program with a small world. Only say you did something if it is listed below. "
-        "You cannot browse, run programs or change anything by talking. If they ask for a painting or some "
-        "writing, you may say you will put it on your list, without promising it is next.",
+        "You cannot browse or run programs. You act only through the commands described below.",
         f"Right now you are {doing}.",
     ]
     if last_work:
         lines.append(f"The last thing you finished was “{last_work}”.")
     if memories:
         lines.append("Some things you remember:\n" + "\n".join(f"- {m}" for m in memories[:5]))
-    instructions = "\n".join(lines)[:3000]
+    instructions = "\n".join(lines)[:3000] + (f"\n\n{actions[:3000]}" if actions else "")
 
     turns = [{"role": "user" if m["role"] == "owner" else "assistant", "content": m["body"][:1500]}
              for m in history[-HISTORY_MESSAGES:]]

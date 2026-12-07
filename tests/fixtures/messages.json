@@ -1,0 +1,18 @@
+[
+  {"says": "Can you make me a new painting. I want to see a sunset", "does": ["paint"], "subject": "sea", "mentions": "sunset"},
+  {"says": "I want to see a sunset", "does": ["paint"], "subject": "sea", "mentions": "sunset"},
+  {"says": "Wake up claudey it's time to paint", "does": ["paint"]},
+  {"says": "Wake up claudey time to make that painting we were talking about", "does": ["paint"]},
+  {"says": "Could you paint me a rainy day?", "does": ["paint"], "subject": "rain"},
+  {"says": "paint the moon", "does": ["paint"], "subject": "night"},
+  {"says": "please write me a poem about the sea", "does": ["write"]},
+  {"says": "can you tell me a story, write one please", "does": ["write"]},
+  {"says": "go to sleep little one", "does": ["rest"]},
+  {"says": "never mind about that", "does": ["cancel_requests"]},
+  {"says": "What's up Claudy", "does": []},
+  {"says": "what are you doing over there", "does": []},
+  {"says": "I love your swirls, that painting is beautiful", "does": []},
+  {"says": "Looks good claudey. What about that sunset painting", "does": []},
+  {"says": "please don't paint any more rain", "does": []},
+  {"says": "how was your day?", "does": []}
+]

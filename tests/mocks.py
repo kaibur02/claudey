@@ -30,4 +30,4 @@ def adapters(launched, launch=None, **overrides):
 
 
 ENABLE = {"routes": {"creative_design": "mock.task"},
-          "limits": {"maxCloudAttempts": 100, "maxConcurrentCloud": 1, "maxWorkerMsPerWindow": 86_400_000}}
+          "limits": {"onlyWhileWatched": False, "maxCloudAttempts": 100, "maxConcurrentCloud": 1, "maxWorkerMsPerWindow": 86_400_000}}

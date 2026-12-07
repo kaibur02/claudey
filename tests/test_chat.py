@@ -192,8 +192,8 @@ def replies(world):
     return [m["body"] for m in world.messages()["messages"] if m["role"] == "creature" and m["replyTo"]]
 
 
-def answer(handle, text):
-    handle.result = {"status": "succeeded", "text": text}
+def answer(handle, text, commands=()):
+    handle.result = {"status": "succeeded", "text": json.dumps({"reply": text, "commands": list(commands)})}
 
 
 def test_a_model_writes_the_words_and_learning_stays_local(make_world):
@@ -248,7 +248,7 @@ def test_the_paid_gate_and_the_daily_ceiling(make_world):
         world.post_message(text, [])
         run(world, 3)
         if launched:
-            launched[0].result = {"status": "succeeded", "text": "ok", "usage": {"costMicros": 60}}
+            launched[0].result = {"status": "succeeded", "text": '{"reply": "ok"}', "usage": {"costMicros": 60}}
         run(world, 3)
     assert len(launched) == 1 and len(replies(world)) == 2  # the second would pass the ceiling
     assert world.broker.usage_window()["paidMicrosToday"] == 60

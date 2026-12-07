@@ -22,8 +22,9 @@ function ChatNote({ chat }: { chat: { route: string; blocked: string | null } })
   );
 }
 
-export function Inbox({ chat, messages, artifacts, name, onOpen, onChanged }: {
+export function Inbox({ chat, requests, messages, artifacts, name, onOpen, onChanged }: {
   chat: { route: string; blocked: string | null };
+  requests: { id: string; label: string; status: string }[];
   messages: Message[]; artifacts: GalleryItem[]; name: string;
   onOpen(id: string): void; onChanged(): void;
 }) {
@@ -80,6 +81,11 @@ export function Inbox({ chat, messages, artifacts, name, onOpen, onChanged }: {
         <div ref={end} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      {requests.length > 0 && (
+        <p className="chat-note" aria-label="On his list">
+          On his list: {requests.map((r) => `${r.label}${r.status === "started" ? " (making now)" : ""}`).join(" · ")}
+        </p>
+      )}
       <ChatNote chat={chat} />
       <form className="composer" onSubmit={submit}>
         <textarea aria-label={`Message ${name}`} placeholder={`Write to ${name}…`} value={draft} maxLength={2000} rows={2}

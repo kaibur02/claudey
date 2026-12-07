@@ -390,6 +390,11 @@
      "title": "Maxworkermsperwindow",
      "type": "integer"
     },
+    "onlyWhileWatched": {
+     "default": true,
+     "title": "Onlywhilewatched",
+     "type": "boolean"
+    },
     "strict": {
      "default": true,
      "title": "Strict",
@@ -725,6 +730,7 @@
       "maxConcurrentCloud": 0,
       "maxPaidMicrosPerDay": 250000,
       "maxWorkerMsPerWindow": 0,
+      "onlyWhileWatched": true,
       "strict": true,
       "windowSec": 3600
      }

@@ -14,6 +14,7 @@ export interface RoomMap {
 }
 export interface Snapshot {
   room: RoomMap;
+  requests: { id: string; tool: string; label: string; status: string }[];
   epoch: string; seq: number; creature: { id: string; name: string }; pose: CreaturePose;
   mode: "running" | "paused" | "stopped"; observed: boolean; status: string; energy: number;
   project: Project | null; wallArt: string | null; easelArt: string | null; easelRevision: number;
@@ -27,6 +28,7 @@ export interface Provider {
 export interface SettingsDoc {
   revision: number; settings: Settings; providers: Provider[]; etag: string;
   chat: { route: string; blocked: string | null };
+  making: { route: string; blocked: string | null };
   usage: { windowSec: number; attempts: number; workerMs: number; inFlight: number };
 }
 export interface Run {

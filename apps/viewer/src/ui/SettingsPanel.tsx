@@ -118,6 +118,17 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
         </fieldset>
         <fieldset>
           <legend>Thinking: which model does what</legend>
+          {doc.making.blocked === "limits_zero" && (
+            <p className="warning" role="alert">
+              The provider chosen for making things cannot run: its limits below are zero.{" "}
+              <button type="button" onClick={() => void apply({ limits: { maxCloudAttempts: 2, maxConcurrentCloud: 1, maxWorkerMsPerWindow: 180000 } })}>
+                Allow up to 2 jobs an hour
+              </button>
+            </p>
+          )}
+          {doc.making.blocked && doc.making.blocked !== "limits_zero" && doc.making.route !== "local.rules" && (
+            <p className="warning">The provider chosen for making things is not being used: {doc.making.blocked.replaceAll("_", " ")}.</p>
+          )}
           <p className="hint">Making things sends a project’s title, subject and colours. Chat sends your recent conversation, what he is doing and a few non-private memories. Connect either from a terminal with “claudey providers”.</p>
           <ul className="providers">
             {doc.providers.map((p) => (
@@ -138,7 +149,8 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
           ))}
         </fieldset>
         <fieldset>
-          <legend>Limits for outside services</legend>
+          <legend>Limits for outside services (making things and chat)</legend>
+          {check("limits.onlyWhileWatched", "His own projects use outside services only while you are watching", draft.limits.onlyWhileWatched)}
           <p className="help">Used in this window: {doc.usage.attempts} attempts, {Math.round(doc.usage.workerMs / 1000)} s of work.</p>
           {number("limits.windowSec", "Window (minutes)", draft.limits.windowSec, 1, 10080, 60)}
           {number("limits.maxCloudAttempts", "Attempts per window", draft.limits.maxCloudAttempts, 0, 1000)}

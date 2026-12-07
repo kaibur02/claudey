@@ -161,7 +161,7 @@ def test_one_job_paints_the_whole_picture(tmp_path, monkeypatch, make_world):
     routes = default_adapters(home)
     world = make_world(adapters=routes)
     patch(world, {"routes": {"creative_design": "claude.task"},
-                  "limits": {"strict": False, "maxCloudAttempts": 5, "maxConcurrentCloud": 1,
+                  "limits": {"strict": False, "onlyWhileWatched": False, "maxCloudAttempts": 5, "maxConcurrentCloud": 1,
                              "maxWorkerMsPerWindow": 3_600_000}})
 
     def delegated_piece():

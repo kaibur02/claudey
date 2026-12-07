@@ -69,16 +69,18 @@ def schema_for(request: dict) -> dict:
 
 
 def prompt_for(request: dict) -> str:
-    """Built only from the project's own title, subject and colours: no messages, memories or files."""
+    """The project's title, subject and colours, plus what the owner asked for if they did. No
+    conversation, memories or files."""
     c = request["context"]
+    asked = (f"Your owner asked for this: \"{c['request']}\". Make what they asked for.\n" if c.get("request") else "")
     if c["tool"] == "paint":
-        return (f"Paint a picture titled \"{c['title']}\" (subject: {c.get('subject', 'anything')}).\n"
+        return asked + (f"Paint a picture titled \"{c['title']}\" (subject: {c.get('subject', 'anything')}).\n"
                 f"The canvas is 4:3, background {c.get('background', '#FFF6EA')}. Coordinates are 0..1, x right, y down.\n"
                 f"Suggested colours: {', '.join(c.get('palette', [])) or 'your choice'}. Colours are #RRGGBB.\n"
                 "Shapes are painted first, then strokes. For ellipse and rect give two points, opposite corners; "
                 "for polygon give 3 to 64 points. Use at most 40 shapes and 40 strokes. Stroke width is 0.002..0.05, "
                 "opacity 0..1. Compose it with care: layered, warm and charming.")
-    return (f"Write {c.get('kind', 'a short piece')} titled \"{c['title']}\", in Claudey's own voice: small, warm, "
+    return asked + (f"Write {c.get('kind', 'a short piece')} titled \"{c['title']}\", in Claudey's own voice: small, warm, "
             "curious and honest. At most 120 words, plain text.")
 
 

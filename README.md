@@ -69,6 +69,10 @@ forwarded to this computer. Nothing is put on the public internet. Only your own
 accepted, and each device signs in once with a code (`claudey code`), lasting 30 days.
 `ops/remote.sh off` removes it. To have him running after a restart: `systemctl --user enable claudey`.
 
+## How he decides
+
+See [docs/commands.md](docs/commands.md): what you can ask, how it is carried out and where to tune him.
+
 ## Change his home or his looks
 
 - [Renovating, expanding, going outdoors](docs/extending-the-world.md)

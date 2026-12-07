@@ -1,6 +1,6 @@
 # Acceptance report: local MVP and optional providers
 
-Version 0.3.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
+Version 0.4.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
 Python 3.14, Chromium 158, Playwright Firefox.
 
 Run everything with `ops/check.sh`. Tests are named by story ID.
@@ -49,7 +49,8 @@ the clock.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
 - A screen-reader pass. An automated WCAG 2.1 A/AA check (axe-core) of every screen passes in Chromium and
   Firefox; automated checks catch only some problems.
-- Any provider against a real account.
+- The ChatGPT route has replied on the owner's account; its answers in the new command format, and any
+  painting by a provider from a request, have not been observed yet.
 - Owner review of the character and room: given 2026-12-07 ("looks quite nice"); changes can follow docs/character-pipeline.md.
 
 ## Differences from the specification

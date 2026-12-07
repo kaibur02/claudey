@@ -177,6 +177,17 @@ class Broker:
                 reason = "cap_chat"
         return {"route": wanted, "blocked": reason}
 
+    def creative_state(self) -> dict:
+        """Which route makes things, and why it would not be used if it would not."""
+        wanted = self.settings.doc.routes.creative_design
+        _, reason = self.resolve("creative_design")
+        limits = self.settings.doc.limits
+        if reason is None and wanted != LOCAL and not (
+                limits.maxCloudAttempts and limits.maxConcurrentCloud
+                and limits.maxWorkerMsPerWindow >= limits.attemptTimeoutMs):
+            reason = "limits_zero"
+        return {"route": wanted, "blocked": reason}
+
     def record_run(self, role: str, route: str, reason: str, status: str, duration_ms: int,
                    usage: dict | None = None, job_id: str | None = None) -> str:
         run_id = new_id("r")
