@@ -26,7 +26,7 @@ Units are metres. `x` is right, `z` is toward the viewer, and `facing` 0 looks t
 - `props`: `kind`, `at`, and optionally `turn` (radians), `size`, `spot` (makes it clickable),
   `solid` (radius he walks around, not counting his own) and `solidAt` (if the solid part is off-centre).
 - `stations`: places he goes. `stand` is where he stands, `offers` is any of `paint`, `write`,
-  `rest`, `look`, `idle` (the first one is what he does when he wanders there). `potter` makes him
+  `code`, `rest`, `look`, `idle` (the first one is what he does when he wanders there). `potter` makes him
   visit on his own: `weight`, and the status text while `going` and `doing`.
 - `hubs`: waypoints that help him walk around furniture.
 - `spawn`: the station he starts at, and returns to if his spot disappears.
