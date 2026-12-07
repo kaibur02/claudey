@@ -25,10 +25,11 @@ export function Inbox({ messages, artifacts, name, onOpen, onChanged }: {
     event?.preventDefault();
     if (!draft.trim() || sending) return;
     setSending(true);
+    const sent = draft;
     try {
-      await mutate("POST", "/v1/messages", { body: draft }, { "Idempotency-Key": key.current });
+      await mutate("POST", "/v1/messages", { body: sent }, { "Idempotency-Key": key.current });
       key.current = crypto.randomUUID();
-      setDraft("");
+      setDraft((current) => (current === sent ? "" : current)); // keep anything typed meanwhile
       setError("");
       onChanged();
     } catch (problem) {

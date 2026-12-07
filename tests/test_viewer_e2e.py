@@ -111,6 +111,21 @@ def test_s05_a_message_survives_reload_exactly_once(session):
     sync_api.expect(page.locator(".bubble.owner small")).to_contain_text("answered")
 
 
+def test_s05_typing_during_a_send_is_not_wiped(session):
+    _, page, _ = session
+    release = []
+    page.route("**/v1/messages", lambda route: release.append(route) if route.request.method == "POST" else route.continue_())
+    box = page.get_by_label("Message Claudey")
+    box.fill("first thought")
+    page.get_by_role("button", name="Send").click()
+    box.fill("second thought")
+    release[0].continue_()
+    sync_api.expect(page.locator(".bubble.owner", has_text="first thought")).to_have_count(1, timeout=20_000)
+    sync_api.expect(box).to_have_value("second thought")
+    page.unroute("**/v1/messages")
+    box.fill("")
+
+
 def test_s04_work_appears_in_the_gallery_and_downloads(session):
     _, page, _ = session
     page.get_by_role("button", name="Gallery").click()

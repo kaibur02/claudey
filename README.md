@@ -1,0 +1,75 @@
+# Claudey's world
+
+A small robot pet who lives in a room on your PC. He chooses things to do, paints and writes with his
+own little apps, remembers what happened, and leaves things for you to find. The daemon keeps him going
+while the browser is closed. This release is fully offline: no AI provider is contacted.
+
+## Use it
+
+Open **Claudey** from the app launcher. The first time, press **Send me a code** and type the code from
+the desktop notification. From a terminal:
+
+| Command | What it does |
+|---|---|
+| `systemctl --user start claudey` | wake his world (not started at login unless you enable it) |
+| `claudey open` | open the viewer |
+| `claudey code` | print a sign-in code |
+| `claudey status` | daemon health |
+| `claudey pause` / `resume` | freeze and carry on |
+| `claudey stop` / `reset-stop` | emergency stop (stays stopped across restarts) |
+| `claudey backup` | verified backup (also made daily, seven kept) |
+| `journalctl --user -u claudey` | logs |
+
+To start him at login: `systemctl --user enable claudey`. Logging out can end user services, and while
+the PC is suspended or off, no time passes for him.
+
+## Install, upgrade, remove
+
+    ops/install.sh        # builds and installs the version in this folder
+    ops/uninstall.sh      # keeps his world; add --purge to delete it
+
+Needs `uv`, `npm` and Python 3.14.
+
+| What | Where |
+|---|---|
+| Program (versioned) | `~/.local/lib/claudey/` |
+| His world: database, artwork, backups, admin token | `~/.local/share/claudey/` |
+| Service | `~/.config/systemd/user/claudey.service` |
+| Launcher | `~/.local/share/applications/claudey.desktop` |
+
+Upgrades copy `world.db` to `world.db.before-<version>` first. To roll back, reinstall the older checkout
+and restore that copy or a backup.
+
+## Restore a backup
+
+    systemctl --user stop claudey
+    mv ~/.local/share/claudey ~/.local/share/claudey.old
+    claudey --home ~/.local/share/claudey restore ~/.local/share/claudey.old/backups/backup-…
+    systemctl --user start claudey
+
+A restored world comes up **Stopped**. Run `claudey reset-stop`, then `claudey resume`.
+
+## Develop
+
+    uv sync && (cd apps/viewer && npm ci && npm run build)
+    CLAUDEY_HOME=/tmp/claudey-dev uv run claudey --port 8790 serve   # foreground
+    uv run pytest                                                    # includes browser tests
+    CLAUDEY_BROWSER=firefox uv run pytest tests/test_viewer_e2e.py   # after: uv run playwright install firefox
+    uv run python ops/gen_contracts.py                               # after changing contracts.py
+    blender -b -P assets/character/build_claudey.py                  # after changing the model
+
+Develop the viewer with `npm run watch` and load it from the daemon, not from the Vite dev server: the
+daemon's Host, Origin and content security checks expect one local origin.
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `services/worldd` | the daemon: world, autonomy, tools, memory, budgets, HTTP and WebSocket |
+| `apps/viewer` | React and Three.js viewer |
+| `packages/contracts` | JSON Schema and TypeScript generated from the daemon's models |
+| `assets/character` | Claudey's Blender build script, GLB, rig manifest and expressions |
+| `ops` | install, service unit, contract generator |
+| `tests` | acceptance tests named by story (S01–S10), contracts, browser tests |
+| `services/runner`, `training` | reserved for later milestones (code runner, motion learning) |
+| `docs` | acceptance report and reference art |

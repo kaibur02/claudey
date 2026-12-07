@@ -1,0 +1,24 @@
+[Unit]
+Description=Claudey's world (persistent digital creature, local only)
+Documentation=file://%h/.local/lib/claudey/current/README.md
+
+[Service]
+Type=exec
+ExecStart=%h/.local/lib/claudey/current/venv/bin/claudey serve
+Environment=CLAUDEY_STATIC=%h/.local/lib/claudey/current/viewer
+UMask=0077
+Restart=on-failure
+RestartSec=5
+# Small limits that still leave room to answer Stop and save state under load.
+MemoryHigh=400M
+MemoryMax=600M
+CPUQuota=100%
+TasksMax=64
+Nice=5
+NoNewPrivileges=yes
+# It listens on loopback only and ships no provider connections. (A per-unit IP firewall needs root,
+# so systemd cannot enforce that for a user service.)
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+
+[Install]
+WantedBy=default.target

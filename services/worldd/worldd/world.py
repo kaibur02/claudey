@@ -106,9 +106,16 @@ class World:
         return random.Random(":".join(map(str, (self.seed, *scope))))
 
     def degraded(self) -> str | None:
+        if shutil.disk_usage(self.home).free < MIN_FREE_BYTES:
+            return self.store.degraded or "disk_low"
         if self.store.degraded:
-            return self.store.degraded
-        return "disk_low" if shutil.disk_usage(self.home).free < MIN_FREE_BYTES else None
+            # Space is back: carry on only once a checkpoint actually succeeds.
+            try:
+                self.persist()
+            except Exception:
+                return self.store.degraded
+            self.store.degraded = None
+        return None
 
     def pose(self) -> dict:
         c = self.state["creature"]
@@ -405,7 +412,7 @@ class World:
         heard = self.memory.recent(1, "heard")
         return {"part_of_day": part, "date": local.strftime("%d %B"), "energy": self.state["energy"],
                 "last_work": last["title"] if last else None,
-                "heard": heard[0]["text"][:80] if heard else None, "subjects": list(art.SUBJECTS.values())}
+                "heard": bool(heard), "subjects": list(art.SUBJECTS.values())}
 
     def _resume_project(self) -> None:
         project = self.project()
@@ -771,4 +778,5 @@ class World:
             cutoff = iso(self.clock.utc() - timedelta(days=30))
             tx.execute("DELETE FROM runs WHERE at < ?", (cutoff,))
             tx.execute("DELETE FROM sessions WHERE expires_at < ?", (self.clock.iso(),))
+        self.memory.prune(self.settings.doc.memory.retentionDays)
         self.blobs.reap(self.store)

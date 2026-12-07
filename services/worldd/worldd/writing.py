@@ -32,7 +32,8 @@ def plan(rng: random.Random, kind: str, ctx: dict) -> tuple[str, list[dict], dic
         title = f"Diary, {ctx.get('date', 'today')}"
         mood = "sleepy" if ctx.get("energy", 1) < 0.35 else rng.choice(["curious", "cosy", "bouncy", "thoughtful"])
         chunks = [f"This {part} I feel {mood}.\n", _context_line(ctx) + "\n",
-                  (f"I keep thinking about what you said: “{ctx['heard']}”.\n" if ctx.get("heard")
+                  # Never quote the owner: forgetting a message must leave no copy of it behind.
+                  ("I keep thinking about what you said to me.\n" if ctx.get("heard")
                    else f"The room was quiet. I looked at {rng.choice(THINGS)} for a while.\n"),
                   f"Next I would like to try {rng.choice(subjects)}.\n"]
     elif kind == "ideas":
