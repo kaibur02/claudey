@@ -2,7 +2,7 @@
 # Reach Claudey from your own devices over Tailscale (private to your tailnet, never the public internet).
 #   ops/remote.sh on [https-port]    ops/remote.sh off    ops/remote.sh status
 set -eu
-port=${2:-8445}
+port=${2:-8446}
 dropin="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user/claudey.service.d/remote.conf"
 
 case "${1:-status}" in
@@ -15,9 +15,13 @@ print(me["DNSName"].rstrip("."), d["User"][str(me["UserID"])]["LoginName"])')
     user=${info#* }
     origin="https://$name:$port"
     [ "$port" = 443 ] && origin="https://$name"
-    if tailscale serve status 2>/dev/null | grep -qF "$origin (" && ! grep -qsF "$origin\"" "$dropin"; then
-      echo "Port $port is already used by another Tailscale Serve mapping. Pick another: $0 on <port>" >&2
-      exit 1
+    # Refuse a port anything else uses, whether a Serve mapping or a program listening on the Tailscale
+    # address itself: a mapping on top of that would silently take over its traffic.
+    if ! grep -qsF "$origin\"" "$dropin"; then
+      if [ -n "$(ss -Hltn "sport = :$port")" ] || tailscale serve status 2>/dev/null | grep -qF "$origin ("; then
+        echo "Port $port is already in use on this computer. Pick another: $0 on <port>" >&2
+        exit 1
+      fi
     fi
     mkdir -p "$(dirname -- "$dropin")"
     printf '[Service]\nEnvironment="CLAUDEY_REMOTE_ORIGIN=%s"\nEnvironment="CLAUDEY_REMOTE_USER=%s"\n' "$origin" "$user" > "$dropin"

@@ -62,6 +62,13 @@ A restored world comes up **Stopped**. Run `claudey reset-stop`, then `claudey r
 Develop the viewer with `npm run watch` and load it from the daemon, not from the Vite dev server: the
 daemon's Host, Origin and content security checks expect one local origin.
 
+## On your phone
+
+`ops/remote.sh on` gives him a private HTTPS address on your Tailscale network (port 8446 by default),
+forwarded to this computer. Nothing is put on the public internet. Only your own Tailscale account is
+accepted, and each device signs in once with a code (`claudey code`), lasting 30 days.
+`ops/remote.sh off` removes it. To have him running after a restart: `systemctl --user enable claudey`.
+
 ## Change his home or his looks
 
 - [Renovating, expanding, going outdoors](docs/extending-the-world.md)
