@@ -29,7 +29,15 @@ Run everything with `ops/check.sh`. Tests are named by story ID.
 | First usable view, running service, p95 of 20 | 0.17 s | < 3 s |
 | Frame rate, 1920×1080, headless Chromium on the GPU | 60 fps (p99 frame 16.8 ms) | ≥ 30 fps |
 | Command acknowledged on screen, p95 of 20 | 64 ms | < 250 ms |
-| SOAK |
+| 30-minute unobserved soak on the installed service: average CPU | 0.15 % of one core | < 2 % |
+| Same soak: peak daemon memory (RSS) | 87 MiB | < 250 MiB |
+
+The soak ran the real scheduler (38 478 ticks, one more finished work). About 12 wake-ups a second were
+counted, most plausibly the web server's own 10 Hz timer. It ran the build before the last backup and
+wish-handling changes.
+
+Disk use grows by roughly 230 KB per painting (every step is kept), a few GB a year if he runs around
+the clock.
 
 ## Not yet verified
 
