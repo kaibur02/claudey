@@ -1,4 +1,9 @@
 {
+ "voice": {
+  "pitch": 330,
+  "speed": 1,
+  "wave": "sawtooth"
+ },
  "schemaVersion": 2,
  "name": "claudey",
  "model": "claudey.glb",

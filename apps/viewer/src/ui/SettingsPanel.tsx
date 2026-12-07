@@ -106,6 +106,8 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
             </select>
           </label>
           {check("display.showDiary", "Show his diary openly", draft.display.showDiary)}
+          {check("display.sound", "He makes sounds when he replies", draft.display.sound)}
+          {number("display.volume", "Volume (0 to 100)", draft.display.volume, 0, 100)}
           {CHARACTERS.length > 1 && (
             <label className="row">Character
               <select value={draft.display.character} onChange={(e) => set("display.character", e.target.value)}>

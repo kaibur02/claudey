@@ -69,6 +69,15 @@ forwarded to this computer. Nothing is put on the public internet. Only your own
 accepted, and each device signs in once with a code (`claudey code`), lasting 30 days.
 `ops/remote.sh off` removes it. To have him running after a restart: `systemctl --user enable claudey`.
 
+## Talking and sounds
+
+Press and hold the microphone (or tap, talk, tap) and your words appear in the message box to check and
+send. Set it up once with `claudey voice setup` (needs Voxtype, which Omarchy ships, and downloads a
+148 MB speech model). The audio is turned into text on this computer and is neither stored nor sent
+anywhere; the text you send is an ordinary message, so a chat provider sees it like anything typed.
+
+He chatters as his replies appear. Turn it off with the speaker button, or set the volume in Settings.
+
 ## How he decides
 
 See [docs/commands.md](docs/commands.md): what you can ask (including things built on his computer), how it is carried out and where to tune him.

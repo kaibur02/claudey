@@ -43,6 +43,8 @@ export interface Display {
   quality: "low" | "medium" | "high";
   reducedMotion: "system" | "on" | "off";
   showDiary: boolean;
+  sound: boolean;
+  volume: number;
   character: string;
 }
 

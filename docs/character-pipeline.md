@@ -60,3 +60,10 @@ A character too wide to reach every station on the current map is refused with t
 - Replies and diary text speak as Claudey; a very different personality means editing `dialogue.py` and
   `writing.py`. A few interface lines say "his".
 - The default pack is `claudey` (`characters.DEFAULT`); keep it, or change that and the viewer fallback.
+
+## His voice
+
+The chatter is synthesized in `apps/viewer/src/babble.ts`; there are no recordings. A pack can set its own
+in `manifest.json`: `"voice": {"pitch": 330, "speed": 1, "wave": "sawtooth"}` (pitch in Hz; wave is
+`sawtooth`, `square` or `triangle`). Packs without it get these defaults. For Claudey, edit
+`build_claudey.py` too, which writes the manifest.

@@ -466,6 +466,7 @@ def export(rig, sockets):
         track.mute = True
     apply_pose(rig, {})
     manifest = {
+        "voice": {"pitch": 330, "speed": 1, "wave": "sawtooth"},
         "schemaVersion": 2, "name": "claudey", "model": "claudey.glb",
         "viewScale": 1.3, "navRadius": 0.3, "units": "metres", "gltfAxes": {"up": "+Y", "forward": "+Z"},
         "height": 0.93, "collisionCapsule": {"radius": 0.42, "height": 0.93},

@@ -5,6 +5,7 @@ Set CLAUDEY_BROWSER=firefox to run against Playwright's Firefox build instead.
 """
 import json
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -309,5 +310,46 @@ def test_a_built_page_runs_walled_off(browser, tmp_path):
             "drawn function parent-blocked cookie-blocked network-blocked undefined", timeout=30_000)
     finally:
         context.close()
+        daemon.process.terminate()
+        daemon.process.wait(timeout=10)
+
+
+def test_talking_fills_the_box_and_replies_chatter(tmp_path):
+    """Chromium's fake microphone plays a recording; the real daemon and Voxtype turn it into words."""
+    from worldd import speech
+
+    model = Path.home() / ".local/share/claudey/models" / speech.MODEL
+    if BROWSER != "chromium" or not (model.is_file() and speech.program()):
+        pytest.skip("needs Chromium's fake microphone, Voxtype and the speech model")
+    (tmp_path / "models").mkdir()
+    (tmp_path / "models" / speech.MODEL).symlink_to(model)
+    daemon = Daemon(tmp_path)
+    clip = ROOT / "tests" / "fixtures" / "jfk.wav"
+    try:
+        with sync_api.sync_playwright() as playwright:
+            browser = playwright.chromium.launch(executable_path=str(CHROMIUM), args=[
+                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-ui-for-media-stream",
+                "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={clip}"])
+            page = browser.new_page()
+            page.add_init_script("""window.__tones = 0;
+                const start = OscillatorNode.prototype.start;
+                OscillatorNode.prototype.start = function (...a) { window.__tones++; return start.apply(this, a); };""")
+            problems = []
+            page.on("pageerror", lambda e: problems.append(str(e)))
+            sign_in(page, daemon)
+            mic = page.get_by_role("button", name="Talk to Claudey")
+            mic.click()  # a tap starts, the next tap finishes
+            page.wait_for_timeout(6000)
+            page.get_by_role("button", name="Finish talking").click()
+            box = page.get_by_label("Message Claudey")
+            sync_api.expect(box).to_have_value(re.compile("fellow Americans", re.I), timeout=60_000)
+            assert page.evaluate("window.__tones") == 0
+            page.get_by_role("button", name="Send").click()
+            sync_api.expect(page.locator(".bubble.creature").last).to_be_visible(timeout=30_000)
+            page.wait_for_function("window.__tones > 3", timeout=15_000)
+            sync_api.expect(page.locator(".unsaid")).to_have_count(0, timeout=15_000)
+            assert not problems
+            browser.close()
+    finally:
         daemon.process.terminate()
         daemon.process.wait(timeout=10)

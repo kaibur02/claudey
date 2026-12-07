@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Mic } from "./Mic";
 import { mutate, type GalleryItem, type Message } from "../api";
 
 const when = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -22,9 +23,10 @@ function ChatNote({ chat }: { chat: { route: string; blocked: string | null } })
   );
 }
 
-export function Inbox({ chat, requests, messages, artifacts, name, onOpen, onChanged }: {
+export function Inbox({ chat, voice, speaking, requests, messages, artifacts, name, onOpen, onChanged }: {
   chat: { route: string; blocked: string | null };
   requests: { id: string; label: string; status: string }[];
+  voice: boolean; speaking: { id: string; shown: number } | null;
   messages: Message[]; artifacts: GalleryItem[]; name: string;
   onOpen(id: string): void; onChanged(): void;
 }) {
@@ -66,7 +68,10 @@ export function Inbox({ chat, requests, messages, artifacts, name, onOpen, onCha
         {!messages.length && <p className="empty">Say hello. {name} also leaves notes here when he makes something.</p>}
         {messages.map((message) => (
           <div key={message.id} className={`bubble ${message.role}`}>
-            <p>{message.body}</p>
+            {speaking?.id === message.id ? (
+              // The rest is already there, only unseen, so the bubble does not grow and screen readers get it all.
+              <p>{message.body.slice(0, speaking.shown)}<span className="unsaid">{message.body.slice(speaking.shown)}</span></p>
+            ) : <p>{message.body}</p>}
             {message.artifactIds.map((id) => (
               <button key={id} className="chip" onClick={() => onOpen(id)}>
                 Open “{artifacts.find((a) => a.id === id)?.title ?? "it"}”
@@ -91,6 +96,8 @@ export function Inbox({ chat, requests, messages, artifacts, name, onOpen, onCha
         <textarea aria-label={`Message ${name}`} placeholder={`Write to ${name}…`} value={draft} maxLength={2000} rows={2}
           onChange={(e) => { setDraft(e.target.value); key.current = crypto.randomUUID(); }}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void submit(); } }} />
+        {voice && <Mic name={name} onProblem={setError}
+          onText={(text) => { setDraft((d) => `${d}${d && !d.endsWith(" ") ? " " : ""}${text}`.slice(0, 2000)); key.current = crypto.randomUUID(); }} />}
         <button className="primary" disabled={!draft.trim() || sending}>Send</button>
       </form>
     </div>

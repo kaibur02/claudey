@@ -279,6 +279,18 @@
      "default": false,
      "title": "Showdiary",
      "type": "boolean"
+    },
+    "sound": {
+     "default": true,
+     "title": "Sound",
+     "type": "boolean"
+    },
+    "volume": {
+     "default": 60,
+     "maximum": 100,
+     "minimum": 0,
+     "title": "Volume",
+     "type": "integer"
     }
    },
    "title": "Display",
@@ -742,7 +754,9 @@
       "character": "claudey",
       "quality": "high",
       "reducedMotion": "system",
-      "showDiary": false
+      "showDiary": false,
+      "sound": true,
+      "volume": 60
      }
     },
     "limits": {

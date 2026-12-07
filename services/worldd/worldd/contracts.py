@@ -140,6 +140,8 @@ class Display(Strict):
     quality: Literal["low", "medium", "high"] = "high"
     reducedMotion: Literal["system", "on", "off"] = "system"
     showDiary: bool = False
+    sound: bool = True  # his chatter when he replies
+    volume: Annotated[int, Field(ge=0, le=100)] = 60
     character: str = Field("claudey", pattern=r"^[a-z0-9_-]{1,40}$")
 
 

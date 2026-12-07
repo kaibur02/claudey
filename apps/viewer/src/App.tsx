@@ -1,3 +1,4 @@
+import { speak, voiceOf } from "./babble";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   checkSession, get, getText, loadSettings, mutate, setSignedOutHandler,
@@ -51,6 +52,10 @@ function World() {
   const [version, setVersion] = useState(0);
   const pose = useRef<CreaturePose | null>(null);
   const cursor = useRef({ epoch: "", seq: 0 });
+  const loadedVersion = useRef("");
+  const [speaking, setSpeaking] = useState<{ id: string; shown: number } | null>(null);
+  const heard = useRef<Set<string> | null>(null);
+  const stopSpeaking = useRef(() => {});
   const timer = useRef(0);
 
   const refresh = useCallback(async () => {
@@ -64,6 +69,7 @@ function World() {
     setMessages(inbox.messages);
     setArtifacts(gallery.artifacts);
     setSettings(config);
+    loadedVersion.current ||= config.version;
     setVersion((v) => v + 1);
   }, []);
 
@@ -106,6 +112,22 @@ function World() {
   }, [noteKey, showDiary]);
 
   const reducedMotion = useReducedMotion(settings?.settings.display.reducedMotion ?? "system");
+
+  // He chatters through replies that arrive while you are here, never through the history.
+  useEffect(() => {
+    if (!version || !settings) return;
+    const mine = messages.filter((m) => m.role === "creature");
+    const fresh = heard.current ? mine.filter((m) => !heard.current!.has(m.id)) : [];
+    heard.current = new Set(mine.map((m) => m.id));
+    const latest = fresh[fresh.length - 1];
+    if (!latest || document.visibilityState !== "visible") return;
+    const { display } = settings.settings;
+    stopSpeaking.current();
+    stopSpeaking.current = speak(latest.body, voiceOf(display.character), pose.current?.expression ?? "content",
+      display.sound ? display.volume : 0,
+      (shown) => setSpeaking(reducedMotion || shown >= latest.body.length ? null : { id: latest.id, shown }));
+    if (!reducedMotion) setSpeaking({ id: latest.id, shown: 0 });
+  }, [version, messages]);
 
   if (!snapshot || !settings) return <main className="signin"><p>Opening the door…</p></main>;
 
@@ -155,11 +177,18 @@ function World() {
             {mode === "stopped"
               ? <button onClick={() => setMode("reset_stop")}>Reset stop</button>
               : <button className="danger" onClick={() => void mutate("POST", "/v1/world/stop").then(refresh)}>Stop</button>}
+            <button aria-label="His sounds" aria-pressed={settings.settings.display.sound}
+              onClick={() => void mutate("PATCH", "/v1/settings", { display: { sound: !settings.settings.display.sound } }, { "If-Match": settings.etag }).then(refresh, refresh)}>
+              {settings.settings.display.sound ? "🔊" : "🔇"}
+            </button>
             <button aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab(tab === "settings" ? "inbox" : "settings")}>⚙</button>
           </div>
         </header>
         <div className="cue" role="status" aria-live="polite">{cue && <span>{cue}</span>}</div>
         {!connected && <div className="banner">Reconnecting to his world…</div>}
+        {loadedVersion.current !== settings.version && (
+          <div className="banner">He has been updated. <button onClick={() => location.reload()}>Reload</button></div>
+        )}
         {snapshot.degraded && <div className="banner">Read-only: the disk is nearly full. Free some space to let him carry on.</div>}
       </main>
       <aside>
@@ -170,7 +199,7 @@ function World() {
             </button>
           ))}
         </nav>
-        {tab === "inbox" && <Inbox chat={settings.chat} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
+        {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
         {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
         {tab === "memories" && <Memories version={version} />}
         {tab === "activity" && <Activity version={version} />}

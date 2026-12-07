@@ -49,3 +49,9 @@ from the owner's reference sheet (`docs/reference/`).
 | scheduler | 0.28.0 | MIT |
 | three | 0.187.0 | MIT |
 | @fontsource-variable/nunito | 5.3.1 | OFL-1.1 |
+
+## Voice
+
+- Speech model `ggml-base.en` (OpenAI Whisper, MIT), downloaded by `claudey voice setup`, not shipped.
+- Voxtype is used as installed on the system.
+- `tests/fixtures/jfk.wav`: test clip from the whisper.cpp project (a US presidential address, public domain).

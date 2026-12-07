@@ -29,6 +29,8 @@ export interface SettingsDoc {
   revision: number; settings: Settings; providers: Provider[]; etag: string;
   chat: { route: string; blocked: string | null };
   making: { route: string; blocked: string | null };
+  voice: { available: boolean; reason: string | null };
+  version: string;
   usage: { windowSec: number; attempts: number; workerMs: number; inFlight: number };
 }
 export interface Run {
@@ -78,6 +80,11 @@ export async function mutate<T>(method: "POST" | "PATCH" | "DELETE", path: strin
     if (error instanceof ApiError) throw error;
     return await (await send(path, init)).json();
   }
+}
+
+export async function transcribe(recording: Blob): Promise<{ text: string }> {
+  const init = { method: "POST", headers: { "Content-Type": "audio/wav", "X-CSRF-Token": csrf }, body: recording };
+  return await (await send("/v1/voice", init)).json();
 }
 
 export async function loadSettings(): Promise<SettingsDoc> {

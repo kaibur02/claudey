@@ -83,6 +83,8 @@ def main(argv: list[str] | None = None) -> int:
     cloud = sub.add_parser("providers", help="list, check or switch off cloud providers")
     cloud.add_argument("action", nargs="?", default="list", choices=("list", "test", "off", "connect", "disconnect"))
     cloud.add_argument("name", nargs="?", choices=("claude", "codex", "gemini", "haiku", "chatgpt"))
+    voice = sub.add_parser("voice", help="set up talking with a microphone")
+    voice.add_argument("action", choices=["setup", "status"], nargs="?", default="status")
     restore = sub.add_parser("restore", help="restore a backup into a new empty profile (use --home)")
     restore.add_argument("source", type=Path)
     args = parser.parse_args(argv)
@@ -93,6 +95,16 @@ def main(argv: list[str] | None = None) -> int:
         from . import qualify
 
         return qualify.main(args.home, args.action, args.name)
+    if args.command == "voice":
+        from . import speech
+        from .errors import WorldError
+
+        try:
+            print(speech.setup(args.home) if args.action == "setup" else speech.state(args.home))
+        except (WorldError, OSError) as error:
+            print(f"Voice setup failed: {getattr(error, 'message', error)}")
+            return 1
+        return 0
     if args.command == "restore":
         from . import backup
         from .errors import WorldError

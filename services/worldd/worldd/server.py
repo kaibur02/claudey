@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 
 from . import __version__, backup, idempotency
-from . import webapp
+from . import speech, webapp
 from .auth import SESSION_DAYS, Auth
 from .contracts import ModeCommand, NewMessage, SessionExchange
 from .errors import WorldError
@@ -141,7 +141,7 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
             length = request.headers.get("content-length")
             if length is None and request.headers.get("transfer-encoding"):
                 return JSONResponse({"error": "length_required"}, 411)
-            if length and int(length) > MAX_BODY:
+            if length and int(length) > (speech.MAX_UPLOAD if request.url.path == "/v1/voice" else MAX_BODY):
                 return JSONResponse({"error": "too_large"}, 413)
         if origin and origin not in origins:
             return JSONResponse({"error": "bad_origin"}, 403)
@@ -243,6 +243,16 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
     async def operation(operation_id: str):
         return world.operation(operation_id)
 
+    # --- voice ---------------------------------------------------------------------------------------
+
+    @app.post("/v1/voice", dependencies=[Depends(owner)])
+    async def voice(request: Request):
+        """Speech to text on this computer. Nothing is stored and no message is posted."""
+        data = await request.body()
+        if len(data) > speech.MAX_UPLOAD:
+            raise WorldError("too_large", "That recording is too long", 413)
+        return {"text": await speech.transcribe(world.home, data)}
+
     # --- settings ------------------------------------------------------------------------------------
 
     @app.get("/v1/settings", dependencies=[Depends(owner)])
@@ -250,6 +260,7 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
         revision, doc = world.settings.current()
         return JSONResponse({"revision": revision, "settings": doc.model_dump(), "providers": world.broker.describe(),
                              "chat": world.broker.chat_state(), "making": world.broker.creative_state(),
+                             "voice": speech.state(world.home), "version": __version__,
                              "usage": world.broker.usage_window()}, headers={"ETag": world.settings.etag()})
 
     @app.patch("/v1/settings", dependencies=[Depends(owner)])
@@ -458,6 +469,8 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
             target = (root / path).resolve()
             if not path or not target.is_relative_to(root) or not target.is_file():
                 target = root / "index.html"
-            return FileResponse(target)
+            # Always check the entry page again, so an update is picked up; its assets have hashed names.
+            fresh = {"Cache-Control": "no-cache"} if target.name == "index.html" else None
+            return FileResponse(target, headers=fresh)
 
     return app

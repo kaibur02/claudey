@@ -59,7 +59,10 @@ nav button { border-color: transparent; background: transparent; }
 .bubble.owner small { color: #6b4234; }
 .chip { margin-top: 0.4rem; font-size: 0.82rem; }
 .composer { display: flex; gap: 8px; padding: 10px 12px; border-top: 2px solid var(--line); align-items: flex-end; }
-.composer textarea { flex: 1; resize: none; }
+.composer textarea { flex: 1; resize: none; min-width: 0; }
+.mic { touch-action: none; user-select: none; -webkit-touch-callout: none; min-width: 3rem; }
+.mic.recording { background: #b3261e; border-color: #b3261e; color: #fff; }
+.unsaid { color: transparent; }
 
 .gallery { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-content: start; }
 figure { margin: 0; min-width: 0; }
