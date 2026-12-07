@@ -57,10 +57,15 @@ A restored world comes up **Stopped**. Run `claudey reset-stop`, then `claudey r
     uv run pytest                                                    # includes browser tests
     CLAUDEY_BROWSER=firefox uv run pytest tests/test_viewer_e2e.py   # after: uv run playwright install firefox
     uv run python ops/gen_contracts.py                               # after changing contracts.py
-    blender -b -P assets/character/build_claudey.py                  # after changing the model
+    blender -b -P assets/characters/claudey/build_claudey.py                  # after changing the model
 
 Develop the viewer with `npm run watch` and load it from the daemon, not from the Vite dev server: the
 daemon's Host, Origin and content security checks expect one local origin.
+
+## Change his home or his looks
+
+- [Renovating, expanding, going outdoors](docs/extending-the-world.md)
+- [Adjusting or replacing the character](docs/character-pipeline.md)
 
 ## Layout
 
@@ -69,7 +74,7 @@ daemon's Host, Origin and content security checks expect one local origin.
 | `services/worldd` | the daemon: world, autonomy, tools, memory, budgets, HTTP and WebSocket |
 | `apps/viewer` | React and Three.js viewer |
 | `packages/contracts` | JSON Schema and TypeScript generated from the daemon's models |
-| `assets/character` | Claudey's Blender build script, GLB, rig manifest and expressions |
+| `assets/characters` | Claudey's Blender build script, GLB, rig manifest and expressions |
 | `ops` | install, service unit, contract generator |
 | `tests` | acceptance tests named by story (S01–S10), contracts, browser tests |
 | `services/runner`, `training` | reserved for later milestones (code runner, motion learning) |

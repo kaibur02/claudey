@@ -15,7 +15,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import art, dialogue, room, writing
+from . import art, characters, dialogue, room, writing
 from .actions import Tools
 from .artifacts import Blobs
 from .broker import LOCAL, Adapter, Broker
@@ -43,11 +43,13 @@ EXPRESSION_BY_ACTIVITY = {"idle": "content", "walk": "content", "sit": "thoughtf
 
 class World:
     def __init__(self, home: Path, clock: Clock | None = None, seed: int | None = None,
-                 adapters: list[Adapter] | None = None, name: str = "Claudey") -> None:
+                 adapters: list[Adapter] | None = None, name: str = "Claudey",
+                 map_doc: dict | None = None) -> None:
         self.home = Path(home)
         self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.clock = clock or Clock()
         self.store = Store(self.home / "world.db", self.clock)
+        self.map_doc = map_doc or room.document()
         if not self.store.meta("epoch"):
             self._create(seed, name)
         self.blobs = Blobs(self.home / "files")
@@ -63,15 +65,49 @@ class World:
         self._accumulator = 0.0
         self.broker.reconcile()
         self._clear_gesture()
+        self.map = self._map_for(self._character(self.settings.doc.display.character))
+        self._rehome()
+
+    # --- the map and the character that walks it -------------------------------------------------------
+
+    def _character(self, wanted: str) -> str:
+        """A pack that has since been removed falls back to the default; identity is unaffected."""
+        return wanted if wanted in characters.packs() else characters.DEFAULT
+
+    def _map_for(self, character: str) -> room.Map:
+        return room.Map(self.map_doc, characters.packs()[character]["navRadius"])
+
+    def _rehome(self) -> None:
+        """After the map or the character changes, keep him where he is if that still makes sense."""
+        s, c = self.state, self.state["creature"]
+        if s.get("map") == self.map.version:
+            return
+        station = c["station"]
+        path = None
+        if station in self.map.stations and self.map.standable((c["x"], c["z"])):
+            if c["activity"] == "walk":
+                path = self.map.path((c["x"], c["z"]), station)
+            elif math.dist((c["x"], c["z"]), self.map.stand(station)) < 0.05:
+                path = []
+        if path is None:  # his old spot is gone: start again from the spawn point
+            x, z = self.map.stand(self.map.spawn)
+            c.update(x=x, z=z, station=self.map.spawn, activity="idle", path=[], intent=None,
+                     heading=self.map.stations[self.map.spawn]["facing"])
+            s["until"] = s["world_ms"] + 3000
+        else:
+            c["path"] = [list(point) for point in path]
+        s["map"] = self.map.version
+        self.persist()
 
     # --- creation and persistence ------------------------------------------------------------------
 
     def _create(self, seed: int | None, name: str) -> None:
         seed = secrets.randbits(48) if seed is None else seed
         world_id, now = new_id("w"), self.clock.iso()
-        x, z = room.STATIONS["rug"]["stand"]
+        spawn = self.map_doc["spawn"]
+        x, z = self.map_doc["stations"][spawn]["stand"]
         state = {"world_ms": 0, "tick": 0, "decision": 0,
-                 "creature": {"x": x, "z": z, "heading": 0.0, "activity": "idle", "station": "rug", "path": [],
+                 "creature": {"x": x, "z": z, "heading": 0.0, "activity": "idle", "station": spawn, "path": [],
                               "intent": None, "expression": "happy", "gesture": None, "gestureUntil": 0},
                  "energy": 0.85, "projectId": None, "nextGoalAt": 12_000, "nextStepAt": 0, "until": 4_000,
                  "wallArt": None, "easelArt": None, "completed": 0, "sinceReflection": [],
@@ -102,7 +138,8 @@ class World:
     @property
     def creature(self) -> dict:
         row = self.store.one("SELECT * FROM creatures")
-        return {"id": row["id"], "name": row["name"], "profileRevision": row["profile_rev"]}
+        return {"id": row["id"], "name": row["name"], "profileRevision": row["profile_rev"],
+                "appearance": self._character(self.settings.doc.display.character)}
 
     def rng(self, *scope) -> random.Random:
         return random.Random(":".join(map(str, (self.seed, *scope))))
@@ -153,7 +190,7 @@ class World:
             easel = self._artifact_revision(self.state["easelArt"])
             wall = self._artifact_revision(self.state["wallArt"])
             return {"schemaVersion": 1, "epoch": epoch, "seq": seq, "tick": self.store.tick,
-                    "creature": self.creature, "pose": self.pose(), "room": room.describe(),
+                    "creature": self.creature, "pose": self.pose(), "room": self.map.describe(),
                     "easelRevision": easel, "wallRevision": wall, **self.summary()}
 
     def events_after(self, epoch: str, after: int, limit: int = 500) -> dict:
@@ -267,12 +304,12 @@ class World:
         else:
             rng = self.rng("potter", now)
             if s["energy"] < 0.3:
-                self._go("cushion", "rest", "heading to the cushion for a nap")
+                self._go(self.map.offering("rest"), "rest", "heading off for a nap")
             else:
-                spot, intent, text = rng.choices(
-                    [("window", "look", "going to look out of the window"), ("shelf", "look", "browsing the bookshelf"),
-                     ("rug", "idle", "wandering to the rug"), ("cushion", "rest", "off to flop on the cushion"),
-                     (None, "idle", "pottering about")], [3, 2, 2, 1, 3])[0]
+                choices = [(name, st["offers"][0], st["potter"]["going"], st["potter"]["weight"])
+                           for name, st in self.map.stations.items() if "potter" in st]
+                choices.append((None, "idle", "pottering about", 3))
+                spot, intent, text, _ = rng.choices(choices, [c[3] for c in choices])[0]
                 if spot:
                     self._go(spot, intent, text)
                 else:
@@ -282,10 +319,10 @@ class World:
 
     def _go(self, station: str, intent: str, status: str) -> None:
         c = self.state["creature"]
-        waypoints = room.path((c["x"], c["z"]), station)
+        waypoints = self.map.path((c["x"], c["z"]), station)
         if waypoints is None:
             self.state["until"] = self.state["world_ms"] + 20_000
-            self._status(f"couldn't reach the {room.STATIONS[station]['label']}, trying something else")
+            self._status(f"couldn't reach the {self.map.stations[station]['label']}, trying something else")
             return
         c.update(activity="walk", path=[list(p) for p in waypoints], station=station, intent=intent,
                  expression="content")
@@ -314,7 +351,8 @@ class World:
     def _arrive(self) -> None:
         s, c, now = self.state, self.state["creature"], self.state["world_ms"]
         station, intent = c["station"], c["intent"]
-        c["heading"] = room.facing(station)
+        c["heading"] = self.map.stations[station]["facing"]
+        doing = self.map.stations[station].get("potter", {}).get("doing")
         if intent in ("work", "sit"):
             c["activity"], c["expression"] = intent, "thoughtful"
             s["nextStepAt"] = now + 3000
@@ -323,11 +361,11 @@ class World:
         elif intent == "rest":
             c["activity"], c["expression"] = "rest", "sleepy"
             s["until"] = now + 90_000
-            self._status("napping on the cushion")
+            self._status(doing or "having a nap")
         elif intent == "look":
             c["activity"], c["expression"] = "look", "curious"
             s["until"] = now + 20_000
-            self._status("looking out of the window" if station == "window" else "reading the spines on the shelf")
+            self._status(doing or f"looking at the {self.map.stations[station]['label']}")
         else:
             c["activity"], c["expression"] = "idle", "content"
             s["until"] = now + 12_000
@@ -380,7 +418,7 @@ class World:
                 self._start_project(best, ranked[1:4])
             self.persist()
         if best["tool"] == "rest":
-            self._go("cushion", "rest", "feeling sleepy, heading to the cushion")
+            self._go(self.map.offering("rest"), "rest", "feeling sleepy, off for a nap")
         else:
             self._resume_project()
 
@@ -421,12 +459,13 @@ class World:
         if not project or project["status"] != "active":
             self.state["projectId"] = None
             return
-        station, intent, verb = (("easel", "work", "paint") if project["tool"] == "paint" else ("desk", "sit", "write"))
+        intent, verb = ("work", "paint") if project["tool"] == "paint" else ("sit", "write")
+        station = self.map.offering(verb)
         c = self.state["creature"]
         if c["station"] == station and not c["path"]:
             self._arrive_at_work(intent)
         else:
-            self._go(station, intent, f"off to the {room.STATIONS[station]['label']} to {verb} “{project['title']}”")
+            self._go(station, intent, f"off to the {self.map.stations[station]['label']} to {verb} “{project['title']}”")
 
     def _arrive_at_work(self, intent: str) -> None:
         self.state["creature"]["intent"] = intent
@@ -730,7 +769,20 @@ class World:
     # --- settings and modes ----------------------------------------------------------------------------
 
     def patch_settings(self, tx, patch: dict, if_match: str | None) -> dict:
+        display = patch.get("display") if isinstance(patch, dict) else None
+        wanted = display.get("character") if isinstance(display, dict) else None
+        new_map = None
+        if wanted is not None:  # check before committing: an unusable character must not be saved
+            if wanted not in characters.packs():
+                raise WorldError("invalid_settings", f"No character pack named {wanted!r}", 422)
+            try:
+                new_map = self._map_for(wanted)
+            except room.MapError as error:
+                raise WorldError("invalid_settings", f"{wanted} does not fit this map: {error}", 422) from error
         rev, new, old = self.settings.patch(tx, patch, if_match, set(self.broker.adapters))
+        if new_map:
+            self.map = new_map
+            self._rehome()
         tx.audit("settings.changed", {"rev": rev, "keys": sorted(patch)})
         tx.emit("settings.changed", {"revision": rev})
         if new.activity != old.activity:

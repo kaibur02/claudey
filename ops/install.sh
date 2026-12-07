@@ -41,6 +41,10 @@ mkdir -p "$release.new"
 uv venv --quiet --python 3.14 "$release.new/venv"
 uv pip install --quiet --python "$release.new/venv/bin/python" --require-hashes -r "$work/requirements.txt"
 uv pip install --quiet --python "$release.new/venv/bin/python" --no-deps "$work"/*.whl
+# A broken map or character pack stops the install here, before it replaces the working release.
+"$release.new/venv/bin/python" -I -c 'from worldd import characters, room
+for pack in characters.packs().values():
+    room.Map(room.document(), pack["navRadius"])'
 cp -r "$repo/apps/viewer/dist" "$release.new/viewer"
 cp "$repo/README.md" "$repo/ops/launch.sh" "$repo/apps/viewer/public/icon.svg" "$release.new/"
 cp "$work/requirements.txt" "$release.new/"

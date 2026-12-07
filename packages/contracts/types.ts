@@ -43,6 +43,7 @@ export interface Display {
   quality: "low" | "medium" | "high";
   reducedMotion: "system" | "on" | "off";
   showDiary: boolean;
+  character: string;
 }
 
 export interface Event {

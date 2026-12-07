@@ -11,7 +11,7 @@ Run everything with `ops/check.sh`. Tests are named by story ID.
 |---|---|---|
 | S01 close and return | Pass (simulated 30 min) | `test_s01_*`; one greeting across three tabs; hidden, abrupt close and suspend release presence |
 | S02 same world after restart | Pass | `test_s02_*`; real `systemctl --user restart` kept identity, project step, artwork and tick count |
-| S03 expressive character | Pass, **art awaiting owner sign-off** | `test_s03_*`, rig lint in `test_assets_and_contracts.py`, `assets/character/previews/` |
+| S03 expressive character | Pass. Owner reviewed 2026-12-07: "looks quite nice" | `test_s03_*`, rig lint in `test_assets_and_contracts.py`, `assets/characters/claudey/previews/` |
 | S04 chooses and makes things | Pass | `test_s04_*`, `test_first_slice.py` |
 | S05 typed messages | Pass | `test_s05_*` (API and browser) |
 | S06 live settings and budgets | Pass with mock adapter | `test_s06_*` |

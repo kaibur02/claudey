@@ -248,6 +248,12 @@
   "Display": {
    "additionalProperties": false,
    "properties": {
+    "character": {
+     "default": "claudey",
+     "pattern": "^[a-z0-9_-]{1,40}$",
+     "title": "Character",
+     "type": "string"
+    },
     "quality": {
      "default": "high",
      "enum": [
@@ -690,6 +696,7 @@
     "display": {
      "$ref": "#/$defs/Display",
      "default": {
+      "character": "claudey",
       "quality": "high",
       "reducedMotion": "system",
       "showDiary": false

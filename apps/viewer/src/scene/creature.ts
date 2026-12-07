@@ -1,7 +1,5 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import modelUrl from "../../../../assets/character/claudey.glb?url";
-import faceData from "../../../../assets/character/faces.json";
 import type { CreaturePose } from "../api";
 
 type FaceOp =
@@ -9,20 +7,33 @@ type FaceOp =
   | { t: "line"; pts: number[][]; w: number; c: string }
   | { t: "fill"; pts: number[][]; c: string };
 
-const FACES = faceData.faces as unknown as Record<string, FaceOp[]>;
+interface Manifest {
+  model: string;
+  viewScale: number;
+  faceMaterial?: string; // omit for a model without a face screen
+  faceBackground?: string;
+  providerMaterials?: Record<string, string>; // provider -> material that glows while it works
+  clipNames?: Record<string, string>;
+  stillTimes?: Record<string, number>;
+}
+
+// Every pack under assets/characters is bundled; the daemon says which one he is wearing.
+const ROOT = "../../../../assets/characters/";
+const MANIFESTS = import.meta.glob("../../../../assets/characters/*/manifest.json", { eager: true, import: "default" }) as Record<string, Manifest>;
+const MODELS = import.meta.glob("../../../../assets/characters/*/*.glb", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
+const FACE_FILES = import.meta.glob("../../../../assets/characters/*/faces.json", { eager: true, import: "default" }) as Record<string, { faces: Record<string, FaceOp[]> }>;
+export const CHARACTERS = Object.keys(MANIFESTS).map((path) => path.slice(ROOT.length).split("/")[0]);
 const BLINKS = new Set(["content", "curious", "thoughtful", "surprised"]);
 const FACE_PX = 512;
-// A representative phase per clip, held still when motion is reduced.
-const STILL: Record<string, number> = { wave: 0.12, cheer: 0.28, think: 0.5, work: 0.1, sit: 0.2, rest: 1.0 };
 
-function drawFace(context: CanvasRenderingContext2D, name: string) {
+function drawFace(context: CanvasRenderingContext2D, faces: Record<string, FaceOp[]>, background: string, name: string) {
   const k = FACE_PX;
   context.globalAlpha = 1;
-  context.fillStyle = "#FFF1E0";
+  context.fillStyle = background;
   context.fillRect(0, 0, k, k);
   context.lineCap = "round";
   context.lineJoin = "round";
-  for (const op of FACES[name] ?? FACES.content) {
+  for (const op of faces[name] ?? faces.content ?? []) {
     context.globalAlpha = op.t === "oval" ? op.a : 1;
     context.fillStyle = context.strokeStyle = op.c;
     context.beginPath();
@@ -50,8 +61,15 @@ export class Creature {
   private nextBlink = 3;
   private time = 0;
   private placed = false;
+  private manifest: Manifest;
+  private faces: Record<string, FaceOp[]>;
+  private pack: string;
 
-  constructor() {
+  constructor(id: string) {
+    this.pack = CHARACTERS.includes(id) ? id : "claudey";
+    this.manifest = MANIFESTS[`${ROOT}${this.pack}/manifest.json`];
+    this.faces = FACE_FILES[`${ROOT}${this.pack}/faces.json`]?.faces ?? {};
+    this.group.scale.setScalar(this.manifest.viewScale);
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = FACE_PX;
     this.faceContext = canvas.getContext("2d")!;
@@ -63,22 +81,23 @@ export class Creature {
   }
 
   async load(): Promise<void> {
-    const gltf = await new GLTFLoader().loadAsync(modelUrl);
+    const gltf = await new GLTFLoader().loadAsync(MODELS[`${ROOT}${this.pack}/${this.manifest.model}`]);
+    const providers = new Map(Object.entries(this.manifest.providerMaterials ?? {}).map(([provider, name]) => [name, provider]));
     gltf.scene.traverse((object) => {
       const mesh = object as THREE.Mesh;
       if (!mesh.isMesh) return;
       mesh.castShadow = true;
       mesh.frustumCulled = false; // skinned bounds do not follow the pose
       const material = mesh.material as THREE.MeshStandardMaterial;
-      if (material.name === "face_screen") {
+      if (material.name === this.manifest.faceMaterial) {
         material.map = this.faceTexture;
         material.emissiveMap = this.faceTexture;
         material.emissive.set("#ffffff");
         material.emissiveIntensity = 0.42;
         material.color.set("#bdbdbd");
         material.needsUpdate = true;
-      } else if (material.name.startsWith("fin_")) {
-        this.fins.set(material.name.slice(4), material);
+      } else if (providers.has(material.name)) {
+        this.fins.set(providers.get(material.name)!, material);
       }
     });
     this.mixer = new THREE.AnimationMixer(gltf.scene);
@@ -92,11 +111,13 @@ export class Creature {
   private face(name: string) {
     if (name === this.shownFace) return;
     this.shownFace = name;
-    drawFace(this.faceContext, name);
+    drawFace(this.faceContext, this.faces, this.manifest.faceBackground ?? "#FFF1E0", name);
     this.faceTexture.needsUpdate = true;
   }
 
-  private play(name: string) {
+  private play(wanted: string) {
+    let name = this.manifest.clipNames?.[wanted] ?? wanted;
+    if (!this.actions.has(name)) name = this.manifest.clipNames?.idle ?? "idle"; // a model may lack a clip
     const next = this.actions.get(name);
     if (!next || name === this.current) return;
     const previous = this.actions.get(this.current);
@@ -131,7 +152,7 @@ export class Creature {
     if (reducedMotion) {
       this.mixer.update(1); // finish fades
       const action = this.actions.get(this.current);
-      if (action) action.time = STILL[this.current] ?? 0;
+      if (action) action.time = this.manifest.stillTimes?.[this.current] ?? 0;
       this.mixer.update(0);
     } else {
       this.mixer.update(dt);

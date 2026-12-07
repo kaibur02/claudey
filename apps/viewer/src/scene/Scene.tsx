@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
-import type { CreaturePose, Settings } from "../api";
+import type { CreaturePose, RoomMap, Settings } from "../api";
 import { Creature } from "./creature";
 import { buildRoom, type Room, type Spot } from "./room";
 
 export interface SceneProps {
   pose: { current: CreaturePose | null };
+  map: RoomMap;
+  character: string;
   easel: string | null;
   wall: string | null;
   screenText: string;
@@ -70,17 +72,24 @@ export function Scene(props: SceneProps) {
 
     const scene = new THREE.Scene();
     const camera = new THREE.PerspectiveCamera(30, 1, 0.1, 80);
-    const room = buildRoom();
+    const room = buildRoom(latest.current.map);
     roomRef.current = room;
-    const creature = new Creature();
+    const creature = new Creature(latest.current.character);
     creature.group.userData.spot = "creature";
-    creature.group.scale.setScalar(1.3);
     scene.add(room.group, creature.group, new THREE.HemisphereLight("#FFFBF5", "#E2B79A", 2.1));
     const sun = new THREE.DirectionalLight("#FFF0DC", 1.35);
     sun.position.set(2.5, 5, 3.5);
     sun.castShadow = true;
     sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(sun.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 14 });
+    const [minX, minZ, maxX, maxZ] = room.extent;
+    const centre = new THREE.Vector3((minX + maxX) / 2, 0, (minZ + maxZ) / 2);
+    const halfWidth = (maxX - minX) / 2;
+    const halfDepth = (maxZ - minZ) / 2;
+    const reach = Math.max(halfWidth, halfDepth) + 1;
+    sun.position.add(centre);
+    sun.target.position.copy(centre);
+    scene.add(sun.target);
+    Object.assign(sun.shadow.camera, { left: -reach, right: reach, top: reach, bottom: -reach, near: 1, far: 14 + reach });
     sun.shadow.radius = 4;
     scene.add(sun);
     let disposed = false;
@@ -89,16 +98,16 @@ export function Scene(props: SceneProps) {
       (error) => { console.error("could not load the creature model", error); element.dataset.creature = "failed"; },
     );
 
-    const target = new THREE.Vector3(0, 0.62, -0.35);
+    const target = new THREE.Vector3(centre.x, 0.62, centre.z - 0.35);
     const view = new THREE.Vector3(0, 0.46, 0.89);
     let sway = 0;
     const frame = () => {
       const width = element.clientWidth || 1;
       const height = element.clientHeight || 1;
       camera.aspect = width / height;
-      // Keep the whole room in view on narrow windows.
+      // Keep every area in view, also on narrow windows.
       const spread = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-      const distance = Math.max(2.5 / spread, 4.25 / (spread * camera.aspect));
+      const distance = Math.max((halfDepth - 0.5) / spread, (halfWidth + 0.25) / (spread * camera.aspect));
       camera.position.copy(view).applyAxisAngle(THREE.Object3D.DEFAULT_UP, sway).multiplyScalar(distance).add(target);
       camera.lookAt(target);
       camera.updateProjectionMatrix();
@@ -162,13 +171,13 @@ export function Scene(props: SceneProps) {
       renderer.domElement.remove();
       roomRef.current = null;
     };
-  }, []);
+  }, [props.map.version, props.character]);
 
-  useEffect(() => { if (roomRef.current) loadImage(roomRef.current.easel, props.easel, "#FFFDF8"); }, [props.easel]);
-  useEffect(() => { if (roomRef.current) loadImage(roomRef.current.wall, props.wall, "#F3E7DA"); }, [props.wall]);
+  useEffect(() => { if (roomRef.current) loadImage(roomRef.current.easel, props.easel, "#FFFDF8"); }, [props.easel, props.map.version, props.character]);
+  useEffect(() => { if (roomRef.current) loadImage(roomRef.current.wall, props.wall, "#F3E7DA"); }, [props.wall, props.map.version, props.character]);
   useEffect(() => {
     if (roomRef.current) void document.fonts.ready.then(() => roomRef.current && drawMonitor(roomRef.current, props.screenText));
-  }, [props.screenText]);
+  }, [props.screenText, props.map.version, props.character]);
 
   return <div className="scene" ref={host}>{failed && <div className="no-webgl">{props.fallback}</div>}</div>;
 }

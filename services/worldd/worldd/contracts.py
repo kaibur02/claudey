@@ -131,6 +131,7 @@ class Display(Strict):
     quality: Literal["low", "medium", "high"] = "high"
     reducedMotion: Literal["system", "on", "off"] = "system"
     showDiary: bool = False
+    character: str = Field("claudey", pattern=r"^[a-z0-9_-]{1,40}$")
 
 
 class Settings(Strict):

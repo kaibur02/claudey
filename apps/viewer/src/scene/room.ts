@@ -1,8 +1,15 @@
 import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { RoomMap } from "../api";
 
-/** Builds the room. Station positions mirror services/worldd/worldd/room.py (metres, +z toward the viewer). */
+/** Draws the map the daemon describes (metres, +z toward the viewer). Each prop is built around its own origin;
+ *  where it goes comes from services/worldd/worldd/maps. See docs/extending-the-world.md. */
 
-export type Spot = "easel" | "desk" | "wall" | "window" | "cushion" | "shelf" | "creature";
+/** What clicking a prop opens. Maps may name new spots; the app ignores ones it has no panel for. */
+export type Spot = string;
+
+// Optional model files for {"kind": "model", "file": "name.glb"} props.
+const PROP_MODELS = import.meta.glob("../../../../assets/props/*.glb", { eager: true, query: "?url", import: "default" }) as Record<string, string>;
 
 const mat = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) =>
   new THREE.MeshStandardMaterial({ color, roughness: 0.82, ...extra });
@@ -97,111 +104,155 @@ export interface Room {
   wall: Screen;
   monitor: Screen;
   hits: THREE.Object3D[];
+  /** Floor extents over every area: [minX, minZ, maxX, maxZ]. */
+  extent: [number, number, number, number];
   setHour(hour: number): void;
 }
 
-export function buildRoom(): Room {
-  const group = new THREE.Group();
-  const hits: THREE.Object3D[] = [];
-  const station = (spot: Spot, ...parts: THREE.Object3D[]) => {
-    const holder = new THREE.Group();
-    holder.add(...parts);
-    holder.userData.spot = spot;
-    group.add(holder);
-    hits.push(holder);
-    return holder;
-  };
+interface Screens { easel: Screen; wall: Screen; monitor: Screen; sky: Screen }
+type Prop = RoomMap["props"][number];
+type Builder = (prop: Prop, screens: Screens) => THREE.Object3D[];
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(8, 6), mat("#ffffff", { map: floorTexture() }));
-  floor.rotation.x = -Math.PI / 2;
-  floor.receiveShadow = true;
-  group.add(floor);
-  group.add(box(8.2, 0.12, 6.2, "#B98760", 0, -0.065, 0));
-  group.add(box(8.2, 2.6, 0.12, "#F6E3D0", 0, 1.3, -3.06));
-  group.add(box(0.12, 2.6, 6.2, "#EFD6C1", -4.06, 1.3, 0));
-  group.add(box(8.0, 0.14, 0.03, "#E5B996", 0, 0.07, -2.985));
-  group.add(box(0.03, 0.14, 6.0, "#E5B996", -3.985, 0.07, 0));
+const picture = (screen: Screen, w: number, h: number) =>
+  new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: screen.texture }));
 
-  // rug
-  for (const [r, color, y] of [[1.35, "#F3A98B", 0.004], [1.05, "#FBD9C2", 0.006], [0.7, "#A9D8C6", 0.008]] as const) {
+const PROPS: Record<string, Builder> = {
+  rug: () => ([[1.35, "#F3A98B", 0.004], [1.05, "#FBD9C2", 0.006], [0.7, "#A9D8C6", 0.008]] as const).map(([r, color, y]) => {
     const rug = new THREE.Mesh(new THREE.CircleGeometry(r, 48), mat(color));
     rug.rotation.x = -Math.PI / 2;
-    rug.position.set(0, y, 0.7);
+    rug.position.y = y;
     rug.receiveShadow = true;
-    group.add(rug);
-  }
+    return rug;
+  }),
 
-  // window
-  const sky = new Screen(512, 384, (c) => drawSky(c, new Date().getHours()));
-  const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.1), new THREE.MeshBasicMaterial({ map: sky.texture }));
-  pane.position.set(0, 1.35, -2.985);
-  station("window", pane, box(1.66, 0.09, 0.08, "#FFF8EF", 0, 1.94, -2.97), box(1.74, 0.1, 0.2, "#FFF8EF", 0, 0.77, -2.91),
-    box(0.09, 1.2, 0.08, "#FFF8EF", -0.8, 1.35, -2.97), box(0.09, 1.2, 0.08, "#FFF8EF", 0.8, 1.35, -2.97),
-    box(0.05, 1.1, 0.04, "#FFF8EF", 0, 1.35, -2.965), box(1.5, 0.05, 0.04, "#FFF8EF", 0, 1.35, -2.965));
+  // Hangs on a wall facing +z.
+  window: (_, { sky }) => {
+    const pane = picture(sky, 1.5, 1.1);
+    pane.position.set(0, 1.35, 0.015);
+    return [pane, box(1.66, 0.09, 0.08, "#FFF8EF", 0, 1.94, 0.03), box(1.74, 0.1, 0.2, "#FFF8EF", 0, 0.77, 0.09),
+      box(0.09, 1.2, 0.08, "#FFF8EF", -0.8, 1.35, 0.03), box(0.09, 1.2, 0.08, "#FFF8EF", 0.8, 1.35, 0.03),
+      box(0.05, 1.1, 0.04, "#FFF8EF", 0, 1.35, 0.035), box(1.5, 0.05, 0.04, "#FFF8EF", 0, 1.35, 0.035)];
+  },
 
-  // framed picture: his latest finished painting
-  const wall = new Screen(800, 600, blank("#F3E7DA"));
-  const framed = new THREE.Mesh(new THREE.PlaneGeometry(1.04, 0.78), new THREE.MeshBasicMaterial({ map: wall.texture }));
-  framed.position.set(-2.2, 1.45, -2.945);
-  station("wall", box(1.18, 0.92, 0.06, "#B9754F", -2.2, 1.45, -2.98), framed);
+  // His latest finished painting, framed.
+  picture: (_, { wall }) => {
+    const framed = picture(wall, 1.04, 0.78);
+    framed.position.set(0, 1.45, 0.055);
+    return [box(1.18, 0.92, 0.06, "#B9754F", 0, 1.45, 0.02), framed];
+  },
 
-  // low desk and its computer, against the left wall
-  const monitor = new Screen(640, 440, blank("#33293A"));
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.44), new THREE.MeshBasicMaterial({ map: monitor.texture }));
-  screen.rotation.y = Math.PI / 2;
-  screen.position.set(-3.466, 0.66, -0.5);
-  const deskParts = [box(0.7, 0.06, 1.3, "#C98A5E", -3.35, 0.31, -0.5),
-    box(0.06, 0.7 * 0.74, 0.5, "#FFF3E6", -3.51, 0.66, -0.5), box(0.1, 0.12, 0.12, "#FFF3E6", -3.52, 0.38, -0.5),
-    box(0.2, 0.025, 0.5, "#FBE3D1", -3.14, 0.352, -0.5), screen];
-  deskParts[1].scale.z = 1.4;
-  for (const dx of [-0.3, 0.3]) for (const dz of [-0.6, 0.6]) deskParts.push(box(0.06, 0.28, 0.06, "#A96F49", -3.35 + dx, 0.14, -0.5 + dz));
-  station("desk", ...deskParts);
+  // Low desk and computer; the screen faces +x.
+  desk: (_, { monitor }) => {
+    const screen = picture(monitor, 0.64, 0.44);
+    screen.rotation.y = Math.PI / 2;
+    screen.position.set(-0.116, 0.66, 0);
+    const parts: THREE.Object3D[] = [box(0.7, 0.06, 1.3, "#C98A5E", 0, 0.31, 0),
+      box(0.06, 0.7 * 0.74, 0.7, "#FFF3E6", -0.16, 0.66, 0), box(0.1, 0.12, 0.12, "#FFF3E6", -0.17, 0.38, 0),
+      box(0.2, 0.025, 0.5, "#FBE3D1", 0.21, 0.352, 0), screen];
+    for (const dx of [-0.3, 0.3]) for (const dz of [-0.6, 0.6]) parts.push(box(0.06, 0.28, 0.06, "#A96F49", dx, 0.14, dz));
+    return parts;
+  },
 
-  // easel, turned toward where he stands
-  const easelGroup = new THREE.Group();
-  easelGroup.position.set(2.6, 0, -1.35);
-  easelGroup.rotation.y = -0.78; // both he and the viewer can see the canvas
-  const easel = new Screen(800, 600, blank("#FFFDF8"));
-  const canvas = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.69), new THREE.MeshBasicMaterial({ map: easel.texture }));
-  canvas.position.set(0, 0.75, 0.047);
-  easelGroup.add(canvas, box(0.98, 0.75, 0.05, "#FFF6E8", 0, 0.75, 0.015), box(1.06, 0.06, 0.14, "#B9754F", 0, 0.35, 0.06));
-  for (const [x, tilt] of [[-0.42, 0.09], [0.42, -0.09]]) {
-    const leg = box(0.055, 1.3, 0.055, "#B9754F", x, 0.62, -0.02);
-    leg.rotation.z = tilt;
-    easelGroup.add(leg);
-  }
-  const back = box(0.055, 1.25, 0.055, "#A96F49", 0, 0.58, -0.28);
-  back.rotation.x = 0.4;
-  easelGroup.add(back);
-  station("easel", easelGroup);
-
-  // cushion
-  station("cushion", ball(0.62, "#9FB3F7", -2.2, 0.03, 1.5, 0.18), ball(0.4, "#B8C7FA", -2.2, 0.07, 1.5, 0.16));
-
-  // bookshelf
-  const shelf: THREE.Object3D[] = [box(0.36, 1.35, 1.1, "#C98A5E", 3.72, 0.675, 0.7)];
-  const spines = ["#FF9E77", "#84D9BD", "#9FB3F7", "#FFD27D", "#E48BA0", "#FFF1E0"];
-  for (let row = 0; row < 3; row++) {
-    let z = 0.22;
-    for (let i = 0; z < 1.15; i++) {
-      const w = 0.06 + ((row + i * 3) % 4) * 0.018;
-      const h = 0.24 + ((row * 2 + i) % 3) * 0.04;
-      shelf.push(box(0.06, h, w, spines[(row * 5 + i) % spines.length], 3.52, 0.12 + row * 0.43 + h / 2, z + w / 2));
-      z += w + 0.012;
+  easel: (_, { easel }) => {
+    const canvas = picture(easel, 0.92, 0.69);
+    canvas.position.set(0, 0.75, 0.047);
+    const parts: THREE.Object3D[] = [canvas, box(0.98, 0.75, 0.05, "#FFF6E8", 0, 0.75, 0.015), box(1.06, 0.06, 0.14, "#B9754F", 0, 0.35, 0.06)];
+    for (const [x, tilt] of [[-0.42, 0.09], [0.42, -0.09]]) {
+      const leg = box(0.055, 1.3, 0.055, "#B9754F", x, 0.62, -0.02);
+      leg.rotation.z = tilt;
+      parts.push(leg);
     }
-    shelf.push(box(0.4, 0.035, 1.12, "#A96F49", 3.7, 0.1 + row * 0.43, 0.7));
-  }
-  station("shelf", ...shelf);
+    const back = box(0.055, 1.25, 0.055, "#A96F49", 0, 0.58, -0.28);
+    back.rotation.x = 0.4;
+    return [...parts, back];
+  },
 
-  // plants
-  for (const [x, z, s] of [[-3.35, -2.35, 1.15], [3.1, 2.25, 0.9]]) {
+  cushion: () => [ball(0.62, "#9FB3F7", 0, 0.03, 0, 0.18), ball(0.4, "#B8C7FA", 0, 0.07, 0, 0.16)],
+
+  // Stands against a wall on its +x side.
+  bookshelf: () => {
+    const parts: THREE.Object3D[] = [box(0.36, 1.35, 1.1, "#C98A5E", 0, 0.675, 0)];
+    const spines = ["#FF9E77", "#84D9BD", "#9FB3F7", "#FFD27D", "#E48BA0", "#FFF1E0"];
+    for (let row = 0; row < 3; row++) {
+      let z = -0.48;
+      for (let i = 0; z < 0.45; i++) {
+        const w = 0.06 + ((row + i * 3) % 4) * 0.018;
+        const h = 0.24 + ((row * 2 + i) % 3) * 0.04;
+        parts.push(box(0.06, h, w, spines[(row * 5 + i) % spines.length], -0.2, 0.12 + row * 0.43 + h / 2, z + w / 2));
+        z += w + 0.012;
+      }
+      parts.push(box(0.4, 0.035, 1.12, "#A96F49", -0.02, 0.1 + row * 0.43, 0));
+    }
+    return parts;
+  },
+
+  plant: (prop) => {
+    const s = prop.size ?? 1;
     const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.2 * s, 0.15 * s, 0.32 * s, 24), mat("#E07F5C"));
-    pot.position.set(x, 0.16 * s, z);
+    pot.position.y = 0.16 * s;
     pot.castShadow = true;
-    group.add(pot);
-    for (const [dx, dy, dz, r] of [[0, 0.52, 0, 0.23], [-0.14, 0.42, 0.05, 0.16], [0.14, 0.44, -0.04, 0.17], [0.02, 0.7, 0.02, 0.14]]) {
-      group.add(ball(r * s, "#6FBF97", x + dx * s, dy * s, z + dz * s));
+    return [pot, ...[[0, 0.52, 0, 0.23], [-0.14, 0.42, 0.05, 0.16], [0.14, 0.44, -0.04, 0.17], [0.02, 0.7, 0.02, 0.14]]
+      .map(([dx, dy, dz, r]) => ball(r * s, "#6FBF97", dx * s, dy * s, dz * s))];
+  },
+
+  model: (prop) => {
+    const url = Object.entries(PROP_MODELS).find(([path]) => path.endsWith(`/${prop.file}`))?.[1];
+    const holder = new THREE.Group();
+    holder.scale.setScalar(prop.size ?? 1);
+    if (url) void new GLTFLoader().loadAsync(url).then((gltf) => holder.add(gltf.scene));
+    else console.warn(`no prop model named ${prop.file}`);
+    return [holder];
+  },
+};
+
+function buildArea(area: RoomMap["areas"][number]): THREE.Object3D[] {
+  const [x0, z0, x1, z1] = area.rect;
+  const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
+  let surface = mat("#9CCB8A");
+  if (area.ground === "planks") {
+    const planks = floorTexture();
+    planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
+    planks.repeat.set(w / 8, d / 6);
+    surface = mat("#ffffff", { map: planks });
+  }
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), surface);
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.set(cx, 0, cz);
+  floor.receiveShadow = true;
+  const parts: THREE.Object3D[] = [floor, box(w + 0.2, 0.12, d + 0.2, area.ground === "planks" ? "#B98760" : "#7FAE70", cx, -0.065, cz)];
+  const walls = area.walls ?? [];
+  if (walls.includes("back")) parts.push(box(w + 0.2, 2.6, 0.12, "#F6E3D0", cx, 1.3, z0 - 0.06), box(w, 0.14, 0.03, "#E5B996", cx, 0.07, z0 + 0.015));
+  if (walls.includes("left")) parts.push(box(0.12, 2.6, d + 0.2, "#EFD6C1", x0 - 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x0 + 0.015, 0.07, cz));
+  if (walls.includes("right")) parts.push(box(0.12, 2.6, d + 0.2, "#EFD6C1", x1 + 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x1 - 0.015, 0.07, cz));
+  return parts;
+}
+
+export function buildRoom(map: RoomMap): Room {
+  const group = new THREE.Group();
+  const hits: THREE.Object3D[] = [];
+  const screens: Screens = {
+    easel: new Screen(800, 600, blank("#FFFDF8")),
+    wall: new Screen(800, 600, blank("#F3E7DA")),
+    monitor: new Screen(640, 440, blank("#33293A")),
+    sky: new Screen(512, 384, (c) => drawSky(c, new Date().getHours())),
+  };
+  for (const area of map.areas) group.add(...buildArea(area));
+  for (const prop of map.props) {
+    const build = PROPS[prop.kind];
+    if (!build) { console.warn(`the viewer has no prop called ${prop.kind}`); continue; }
+    const holder = new THREE.Group();
+    holder.add(...build(prop, screens));
+    holder.position.set(prop.at[0], 0, prop.at[1]);
+    holder.rotation.y = prop.turn ?? 0;
+    group.add(holder);
+    if (prop.spot) {
+      holder.userData.spot = prop.spot;
+      hits.push(holder);
     }
   }
-  return { group, easel, wall, monitor, hits, setHour: (hour) => sky.paint((c) => drawSky(c, hour)) };
+  const rects = map.areas.map((a) => a.rect);
+  const extent: Room["extent"] = [Math.min(...rects.map((r) => r[0])), Math.min(...rects.map((r) => r[1])),
+    Math.max(...rects.map((r) => r[2])), Math.max(...rects.map((r) => r[3]))];
+  return { group, easel: screens.easel, wall: screens.wall, monitor: screens.monitor, hits, extent,
+    setHour: (hour) => screens.sky.paint((c) => drawSky(c, hour)) };
 }

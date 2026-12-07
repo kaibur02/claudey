@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "id": "home",
+  "spawn": "rug",
+  "areas": [
+    {"id": "room", "label": "the room", "rect": [-4, -3, 4, 3], "inset": 0.3, "ground": "planks", "walls": ["back", "left"]}
+  ],
+  "portals": [],
+  "hubs": [[-1.4, -1.5], [1.0, -1.6], [-1.4, 0.4], [1.5, 0.4], [0.0, 1.8], [2.0, 1.5], [-2.4, -1.7], [3.1, -0.4]],
+  "stations": {
+    "window": {"label": "window", "stand": [0.0, -2.15], "facing": 3.14159265, "offers": ["look"],
+               "potter": {"weight": 3, "going": "going to look out of the window", "doing": "looking out of the window"}},
+    "shelf": {"label": "bookshelf", "stand": [2.75, 0.7], "facing": 1.2, "offers": ["look"],
+              "potter": {"weight": 2, "going": "browsing the bookshelf", "doing": "reading the spines on the shelf"}},
+    "rug": {"label": "rug", "stand": [0.0, 0.8], "facing": 0.0, "offers": ["idle"],
+            "potter": {"weight": 2, "going": "wandering to the rug", "doing": "pottering about"}},
+    "cushion": {"label": "cushion", "stand": [-2.2, 1.5], "facing": 0.35, "offers": ["rest"],
+                "potter": {"weight": 1, "going": "off to flop on the cushion", "doing": "napping on the cushion"}},
+    "easel": {"label": "easel", "stand": [1.68, -1.35], "facing": 0.8, "offers": ["paint"]},
+    "desk": {"label": "desk computer", "stand": [-2.55, -0.5], "facing": -0.8, "offers": ["write"]}
+  },
+  "props": [
+    {"kind": "rug", "at": [0.0, 0.7]},
+    {"kind": "window", "at": [0.0, -3.0], "spot": "window"},
+    {"kind": "picture", "at": [-2.2, -3.0], "spot": "wall"},
+    {"kind": "desk", "at": [-3.35, -0.5], "spot": "desk", "solid": 0.32},
+    {"kind": "easel", "at": [2.6, -1.35], "turn": -0.78, "spot": "easel", "solid": 0.32},
+    {"kind": "cushion", "at": [-2.2, 1.5], "spot": "cushion"},
+    {"kind": "bookshelf", "at": [3.72, 0.7], "spot": "shelf", "solid": 0.3, "solidAt": [3.55, 0.7]},
+    {"kind": "plant", "at": [-3.35, -2.35], "size": 1.15, "solid": 0.3},
+    {"kind": "plant", "at": [3.1, 2.25], "size": 0.9, "solid": 0.25}
+  ]
+}

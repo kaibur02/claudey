@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ApiError, mutate, type Settings, type SettingsDoc } from "../api";
+import { CHARACTERS } from "../scene/creature";
 
 type Draft = Settings;
 const PROFILES = ["Offline", "Eco", "Balanced", "Creative", "Sleep", "Custom"] as const;
@@ -105,6 +106,13 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
             </select>
           </label>
           {check("display.showDiary", "Show his diary openly", draft.display.showDiary)}
+          {CHARACTERS.length > 1 && (
+            <label className="row">Character
+              <select value={draft.display.character} onChange={(e) => set("display.character", e.target.value)}>
+                {CHARACTERS.map((id) => <option key={id} value={id}>{id}</option>)}
+              </select>
+            </label>
+          )}
           {number("memory.retentionDays", "Keep memories (days)", draft.memory.retentionDays, 1, 3650)}
           {number("memory.reflectEveryProjects", "Look back every N projects", draft.memory.reflectEveryProjects, 2, 100)}
         </fieldset>

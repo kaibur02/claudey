@@ -125,7 +125,7 @@ function World() {
       easel: "His easel. A fresh canvas is waiting.", wall: "An empty frame, waiting for a finished painting.",
       desk: "His little computer, where he writes.", window: "The window. The sky follows your clock.",
       cushion: "His favourite cushion for naps.", shelf: "A shelf of tiny books he likes to browse.",
-    }[spot]);
+    }[spot] ?? "");
   };
 
   const summary = (
@@ -138,7 +138,7 @@ function World() {
   return (
     <div className="app">
       <main className="stage">
-        <Scene pose={pose} easel={image(snapshot.easelArt, snapshot.easelRevision)} wall={image(snapshot.wallArt, snapshot.wallRevision)}
+        <Scene pose={pose} map={snapshot.room} character={settings.settings.display.character} easel={image(snapshot.easelArt, snapshot.easelRevision)} wall={image(snapshot.wallArt, snapshot.wallRevision)}
           screenText={screenText} quality={settings.settings.display.quality} reducedMotion={reducedMotion}
           onInspect={inspect} fallback={summary} />
         <header className="hud">

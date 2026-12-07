@@ -7,7 +7,13 @@ export interface Project {
   id: string; tool: "paint" | "notebook"; subject: string; title: string; status: string;
   cursor: number; steps: number; artifactId: string | null;
 }
+export interface RoomMap {
+  version: string;
+  areas: { id: string; rect: [number, number, number, number]; ground: string; walls?: string[] }[];
+  props: { kind: string; at: [number, number]; turn?: number; spot?: string; size?: number; file?: string }[];
+}
 export interface Snapshot {
+  room: RoomMap;
   epoch: string; seq: number; creature: { id: string; name: string }; pose: CreaturePose;
   mode: "running" | "paused" | "stopped"; observed: boolean; status: string; energy: number;
   project: Project | null; wallArt: string | null; easelArt: string | null; easelRevision: number;

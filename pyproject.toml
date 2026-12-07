@@ -23,6 +23,9 @@ build-backend = "hatchling.build"
 [tool.hatch.build.targets.wheel]
 packages = ["services/worldd/worldd"]
 
+[tool.hatch.build.targets.wheel.force-include]
+"assets/characters/claudey/manifest.json" = "worldd/characters/claudey.json"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-q"
