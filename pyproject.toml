@@ -1,6 +1,6 @@
 [project]
 name = "claudey-world"
-version = "0.7.0"
+version = "0.8.0"
 description = "A small persistent world for one creature"
 requires-python = ">=3.13"
 dependencies = [
@@ -27,6 +27,7 @@ packages = ["services/worldd/worldd"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "assets/characters/claudey/manifest.json" = "worldd/characters/claudey.json"
+"assets/characters/claudey-astra/manifest.json" = "worldd/characters/claudey-astra.json"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

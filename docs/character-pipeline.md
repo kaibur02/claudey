@@ -35,6 +35,15 @@ viewer, but the tests require all of them so that nothing is lost by accident.
 
 Expressions: `happy surprised excited thoughtful curious proud sleepy content wink blink`.
 
+## The looks that exist
+
+| Id | Name | Made by |
+|---|---|---|
+| `claudey` | Classic | `build_claudey.py` |
+| `claudey-astra` | Wick, a lantern moth with three provider lamps | `build_model.py`, designed with Codex (GPT-6.2-Astra) |
+
+Switch at the top of the **Home** tab. To rebuild Wick: `blender -b -P assets/characters/claudey-astra/build_model.py`.
+
 ## Adjust Claudey
 
 - Shape, colours, rig, animations: edit `assets/characters/claudey/build_claudey.py`, then
@@ -50,7 +59,7 @@ Do not hand-edit `claudey.glb` or his `manifest.json`; the scripts overwrite the
    installed daemon knows its size:
    `"assets/characters/<id>/manifest.json" = "worldd/characters/<id>.json"`.
 3. `ops/check.sh`, then `ops/install.sh`.
-4. Pick it under Settings (the Character list appears once there is more than one pack).
+4. Pick it at the top of the Home tab (it needs `previews/front.png` and a `label` in the manifest).
 
 A character too wide to reach every station on the current map is refused with the reason.
 
