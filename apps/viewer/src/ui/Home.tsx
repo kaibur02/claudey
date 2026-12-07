@@ -44,7 +44,12 @@ export function Home({ version, name, character, onLook }: { version: number; na
   const [open, setOpen] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const load = () => get<{ arrangements: Arrangement[] }>("/v1/home").then((d) => setItems(d.arrangements));
+  const asked = useRef(0);
+  // Only the newest answer counts: a slower, older one must not put the old list back.
+  const load = () => {
+    const mine = ++asked.current;
+    return get<{ arrangements: Arrangement[] }>("/v1/home").then((d) => { if (mine === asked.current) setItems(d.arrangements); });
+  };
   useEffect(() => { void load(); }, [version]);
 
   const act = (method: "POST" | "DELETE", path: string, body?: unknown) => {
