@@ -314,7 +314,7 @@ def test_a_built_page_runs_walled_off(browser, tmp_path):
         daemon.process.wait(timeout=10)
 
 
-def test_talking_fills_the_box_and_replies_chatter(tmp_path):
+def test_talking_fills_the_box_and_replies_chatter(browser, tmp_path):
     """Chromium's fake microphone plays a recording; the real daemon and Voxtype turn it into words."""
     from worldd import speech
 
@@ -326,11 +326,12 @@ def test_talking_fills_the_box_and_replies_chatter(tmp_path):
     daemon = Daemon(tmp_path)
     clip = ROOT / "tests" / "fixtures" / "jfk.wav"
     try:
-        with sync_api.sync_playwright() as playwright:
-            browser = playwright.chromium.launch(executable_path=str(CHROMIUM), args=[
-                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-ui-for-media-stream",
-                "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={clip}"])
-            page = browser.new_page()
+        # A second browser from the same Playwright, with a fake microphone that plays the clip.
+        talker = browser.browser_type.launch(executable_path=str(CHROMIUM), args=[
+            "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--use-fake-ui-for-media-stream",
+            "--use-fake-device-for-media-stream", f"--use-file-for-fake-audio-capture={clip}"])
+        try:
+            page = talker.new_page()
             page.add_init_script("""window.__tones = 0;
                 const start = OscillatorNode.prototype.start;
                 OscillatorNode.prototype.start = function (...a) { window.__tones++; return start.apply(this, a); };""")
@@ -349,7 +350,8 @@ def test_talking_fills_the_box_and_replies_chatter(tmp_path):
             page.wait_for_function("window.__tones > 3", timeout=15_000)
             sync_api.expect(page.locator(".unsaid")).to_have_count(0, timeout=15_000)
             assert not problems
-            browser.close()
+        finally:
+            talker.close()
     finally:
         daemon.process.terminate()
         daemon.process.wait(timeout=10)
