@@ -1,105 +1,168 @@
-# Claudey's world
+<div align="center">
 
-A small robot pet who lives in a room on your PC. He chooses things to do, paints and writes with his
-own little apps, remembers what happened, and leaves things for you to find. The daemon keeps him going
-while the browser is closed. It works fully offline. AI providers are optional and off until you connect them: chat through Claude Haiku or your ChatGPT plan, and pictures and pages through Claude Code, Codex or Antigravity.
+# Claudey
 
-## Use it
+### A tiny robot who lives in your browser. He paints, builds and redecorates.
 
-Open **Claudey** from the app launcher. The first time, press **Send me a code** and type the code from
-the desktop notification. From a terminal:
+[![Watch the 80-second tour](docs/media/poster.jpg)](docs/media/claudey.mp4)
 
-| Command | What it does |
+**[▶ Watch the 80-second tour](docs/media/claudey.mp4)** · [What he can do](#what-he-can-do) · [How it works](#how-it-works) · [Run it](#run-it)
+
+Lives on your own computer · Works offline · Uses your AI accounts only when you say so
+
+</div>
+
+---
+
+Claudey has a little room, an easel, a desk computer and a cushion. Left alone he potters about, paints,
+writes and naps, and he keeps going while the browser is closed. Visit and he waves. Ask him for
+something and he walks over and makes it.
+
+## What he can do
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Chat, with a happy little chatter
+His replies appear letter by letter with synthesized babble in his own voice.
+
+![Saying hello](docs/media/hello.gif)
+
+</td>
+<td width="50%" valign="top">
+
+### Paint what you ask for
+“A sunset over the sea with a little sailboat.” He understands, walks to the easel and paints it.
+
+![Painting on request](docs/media/paint.gif)
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### Build on his own computer
+Games, tools and 3D scenes, as small web pages that run walled off from everything else.
+
+![A 3D office, built on request](docs/media/build.gif)
+
+</td>
+<td width="50%" valign="top">
+
+### Redecorate, with your permission
+He proposes a new look with a preview. You approve it, and can switch back at any time.
+
+![Renovating his room](docs/media/room.gif)
+
+</td>
+</tr>
+</table>
+
+**Also:** hold the mic and talk (speech becomes text on your own PC) · visit from your phone over your
+private Tailscale network · a gallery of everything he has made · memories you can read, correct or
+forget · pause and emergency stop.
+
+## Two looks, one pet
+
+![Switching looks](docs/media/looks.gif)
+
+**Classic** is the pinwheel creature he started as. **Wick** is a lantern moth designed with Codex
+(GPT-6.2-Astra). Switch with one tap; his name, memories and artwork stay.
+
+![Wick's animations](docs/media/wick-poses.png)
+![Wick's expressions](docs/media/wick-faces.png)
+
+### The lamps show who is thinking
+Coral for Claude, mint for OpenAI, periwinkle for Gemini (studio renders).
+
+![The three lamps](docs/media/wick-lamps.png)
+
+## Every room is kept
+
+![The Home tab](docs/media/home.jpg)
+
+<div align="center"><img src="docs/media/phone.png" width="260" alt="Claudey in a phone-sized browser"></div>
+
+## How it works
+
+A background service owns the world: where he is, what he remembers, what is on his list and what any AI
+is allowed to do. The browser only draws it and sends your clicks and words.
+
+```mermaid
+flowchart LR
+  you([You]) <--> viewer[Viewer<br/>React + Three.js]
+  viewer <-->|HTTP + WebSocket<br/>this computer or your tailnet| daemon[World service<br/>Python, SQLite]
+  daemon --> rules[Local rules<br/>always available]
+  daemon -. when you connect one .-> chat[Chat<br/>ChatGPT plan or Claude Haiku API]
+  daemon -. when limits allow .-> make[Making things<br/>Gemini, Claude Code or Codex]
+  daemon --> voice[Voxtype<br/>speech to text, local]
+```
+
+### From a sentence to a finished thing
+
+```mermaid
+sequenceDiagram
+  participant You
+  participant World as World service
+  participant Chat as Chat model
+  participant Maker as Making-things model
+  You->>World: "paint me a sunset"
+  World->>Chat: message + the list of commands
+  Chat-->>World: reply + {"paint": …}
+  World->>World: check the command, write it on his list
+  World-->>You: "Ooh, I'll paint that!"
+  World->>World: walk to the easel
+  World->>Maker: the description only
+  Maker-->>World: shapes and strokes
+  World->>World: validate, then paint them
+  World-->>You: "Here's your painting"
+```
+
+### Models propose. The world decides.
+
+```mermaid
+flowchart TB
+  idea[A model's answer] --> gate{Is it one of the<br/>allowed commands or<br/>operations, in bounds?}
+  gate -- no --> drop[Left out, and he says so]
+  gate -- yes --> kind{What kind?}
+  kind -- painting / writing --> tools[Typed drawing and notebook tools]
+  kind -- web page --> box[Sandboxed frame<br/>no network, no cookies, no storage]
+  kind -- room change --> rules[Safety rules:<br/>nothing blocks him, essentials stay] --> ok{You approve?}
+  ok -- yes --> home[His room changes<br/>and the old one is kept]
+```
+
+## Privacy and limits
+
+- Nothing is sent anywhere until you connect a provider. Each is off by default.
+- Chat sends recent messages and a little context. Making things sends the description of the piece, and
+  for room changes the room's layout. Details in [providers](docs/providers.md).
+- Hourly limits cap AI use, and paid API use has its own switch and a daily ceiling.
+- Your voice never leaves the computer.
+- His web pages and room plans are written by AI: pages may have bugs, and designs are simple and stylised.
+
+## Run it
+
+Linux with `uv`, `npm` and Python 3.14 (developed on Omarchy).
+
+    git clone <this repository> && cd claudey
+    ops/install.sh
+    systemctl --user start claudey && claudey open
+
+Then connect what you like: `claudey providers`, `claudey voice setup`, `ops/remote.sh on`.
+
+| Guide | |
 |---|---|
-| `systemctl --user start claudey` | wake his world (not started at login unless you enable it) |
-| `claudey open` | open the viewer |
-| `claudey code` | print a sign-in code |
-| `claudey status` | daemon health |
-| `claudey pause` / `resume` | freeze and carry on |
-| `claudey stop` / `reset-stop` | emergency stop (stays stopped across restarts) |
-| `claudey backup` | verified backup (also made daily, seven kept) |
-| `journalctl --user -u claudey` | logs |
+| [Running and developing](docs/running.md) | commands, backups, phone access, voice |
+| [What you can ask](docs/commands.md) | how he decides, and where to tune him |
+| [AI providers](docs/providers.md) | connecting accounts, what is sent |
+| [His home](docs/extending-the-world.md) · [His looks](docs/character-pipeline.md) | changing the room and the character |
+| [What has been verified](docs/acceptance.md) · [Credits](docs/licenses.md) | |
 
-To start him at login: `systemctl --user enable claudey`. Logging out can end user services, and while
-the PC is suspended or off, no time passes for him.
+---
 
-## Install, upgrade, remove
-
-    ops/install.sh        # builds and installs the version in this folder
-    ops/uninstall.sh      # keeps his world; add --purge to delete it
-
-Needs `uv`, `npm` and Python 3.14.
-
-| What | Where |
-|---|---|
-| Program (versioned) | `~/.local/lib/claudey/` |
-| His world: database, artwork, backups, admin token | `~/.local/share/claudey/` |
-| Service | `~/.config/systemd/user/claudey.service` |
-| Launcher | `~/.local/share/applications/claudey.desktop` |
-
-Upgrades save a verified copy of the database as `world.db.before-<version>` first. To roll back, stop the
-service, reinstall the older checkout, replace `world.db` with that copy and delete `world.db-wal` and
-`world.db-shm`. Or restore a backup as below.
-
-## Restore a backup
-
-    systemctl --user stop claudey
-    mv ~/.local/share/claudey ~/.local/share/claudey.old
-    claudey --home ~/.local/share/claudey restore ~/.local/share/claudey.old/backups/backup-…
-    systemctl --user start claudey
-
-A restored world comes up **Stopped**. Run `claudey reset-stop`, then `claudey resume`.
-
-## Develop
-
-    uv sync && (cd apps/viewer && npm ci && npm run build)
-    CLAUDEY_HOME=/tmp/claudey-dev uv run claudey --port 8790 serve   # foreground
-    uv run pytest                                                    # includes browser tests
-    CLAUDEY_BROWSER=firefox uv run pytest tests/test_viewer_e2e.py   # after: uv run playwright install firefox
-    uv run python ops/gen_contracts.py                               # after changing contracts.py
-    blender -b -P assets/characters/claudey/build_claudey.py                  # after changing the model
-
-Develop the viewer with `npm run watch` and load it from the daemon, not from the Vite dev server: the
-daemon's Host, Origin and content security checks expect one local origin.
-
-## On your phone
-
-`ops/remote.sh on` gives him a private HTTPS address on your Tailscale network (port 8446 by default),
-forwarded to this computer. Nothing is put on the public internet. Only your own Tailscale account is
-accepted, and each device signs in once with a code (`claudey code`), lasting 30 days.
-`ops/remote.sh off` removes it. To have him running after a restart: `systemctl --user enable claudey`.
-
-## Talking and sounds
-
-Press and hold the microphone (or tap, talk, tap) and your words appear in the message box to check and
-send. Set it up once with `claudey voice setup` (needs Voxtype, which Omarchy ships, and downloads a
-148 MB speech model). The audio is turned into text on this computer and is neither stored nor sent
-anywhere; the text you send is an ordinary message, so a chat provider sees it like anything typed.
-
-He chatters as his replies appear. Turn it off with the speaker button, or set the volume in Settings.
-
-## How he decides
-
-See [docs/commands.md](docs/commands.md): what you can ask (including things built on his computer), how it is carried out and where to tune him.
-
-## Change his home or his looks
-
-- [Renovating, expanding, going outdoors](docs/extending-the-world.md)
-- [Adjusting or replacing the character](docs/character-pipeline.md)
-
-## Cloud providers (optional, off by default)
-
-See [docs/providers.md](docs/providers.md).
-
-## Layout
-
-| Path | Contents |
-|---|---|
-| `services/worldd` | the daemon: world, autonomy, tools, memory, budgets, HTTP and WebSocket |
-| `apps/viewer` | React and Three.js viewer |
-| `packages/contracts` | JSON Schema and TypeScript generated from the daemon's models |
-| `assets/characters` | Claudey's Blender build script, GLB, rig manifest and expressions |
-| `ops` | install, service unit, contract generator |
-| `tests` | acceptance tests named by story (S01–S10), contracts, browser tests |
-| `services/runner`, `training` | reserved for later milestones (code runner, motion learning) |
-| `docs` | acceptance report and reference art |
+<sub>The animations and the app footage in the video are real recordings of a demo world, with replies from
+ChatGPT and creations from Gemini; waiting time is sped up where marked. The character portraits, pose,
+expression and lamp sheets are renders of the model. The phone image is the app in a phone-sized browser.
+The music is original and synthesized. Claude, ChatGPT and Gemini are their owners' trademarks; this
+personal project is not affiliated with or endorsed by them.</sub>

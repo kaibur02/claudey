@@ -55,3 +55,9 @@ from the owner's reference sheet (`docs/reference/`).
 - Speech model `ggml-base.en` (OpenAI Whisper, MIT), downloaded by `claudey voice setup`, not shipped.
 - Voxtype is used as installed on the system.
 - `tests/fixtures/jfk.wav`: test clip from the whisper.cpp project (a US presidential address, public domain).
+
+## Media and the second look
+
+- `docs/media`: screen recordings of this app in a demo world. Music synthesized for the video; the chatter is
+  the app's own synthesis.
+- `assets/characters/claudey-astra`: original model and build script made with Codex (GPT-6.2-Astra).
