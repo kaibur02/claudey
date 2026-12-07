@@ -3,6 +3,7 @@
 set -eu
 data="${XDG_DATA_HOME:-$HOME/.local/share}"
 config="${XDG_CONFIG_HOME:-$HOME/.config}"
+"$(dirname -- "$0")/remote.sh" off 2>/dev/null || true
 systemctl --user disable --now claudey.service 2>/dev/null || true
 rm -f "$config/systemd/user/claudey.service" "$data/applications/claudey.desktop" "$HOME/.local/bin/claudey"
 rm -rf "$HOME/.local/lib/claudey"

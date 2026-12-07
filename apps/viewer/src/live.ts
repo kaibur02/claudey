@@ -34,7 +34,7 @@ export function connectLive(handlers: Handlers): () => void {
 
   const open = () => {
     if (closed) return;
-    socket = new WebSocket(`ws://${location.host}/v1/live`);
+    socket = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/v1/live`);
     socket.onopen = () => { delay = 500; handlers.connection(true); subscribe(); presence(); };
     socket.onmessage = (raw) => {
       const message = JSON.parse(raw.data);

@@ -77,10 +77,27 @@ class Runtime:
 
 
 def create_app(world: World, *, port: int = 8787, static: Path | None = None, run_scheduler: bool = True,
-               auth: Auth | None = None) -> FastAPI:
+               auth: Auth | None = None, remote_origin: str | None = None, remote_user: str | None = None) -> FastAPI:
     auth = auth or Auth(world.store, world.home, world.clock)
     hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
     origins = {f"http://{host}" for host in hosts}
+    csp = CSP.format(port=port)
+    remote_host = None
+    if remote_origin:  # one extra address, served by a proxy on this machine (see ops/remote.sh)
+        remote_host = remote_origin.removeprefix("https://")
+        if remote_host == remote_origin or "/" in remote_host or not remote_user:
+            raise ValueError("a remote address needs the form https://host[:port] and the user allowed to use it")
+        hosts.add(remote_host)
+        origins.add(remote_origin)
+        csp = csp.replace("connect-src 'self'", f"connect-src 'self' wss://{remote_host}")
+
+    def stranger(headers) -> bool:
+        """The proxy names who is connecting; only the owner may use the remote address."""
+        return headers.get("host") == remote_host and headers.get("tailscale-user-login") != remote_user
+
+    def admin_request(headers) -> bool:
+        """The command line's token is for this machine only."""
+        return headers.get("host") != remote_host and auth.is_admin(headers.get("authorization"))
     runtime: Runtime | None = None
 
     @contextlib.asynccontextmanager
@@ -112,9 +129,11 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
     async def boundary(request: Request, call_next):
         if request.headers.get("host") not in hosts:
             return JSONResponse({"error": "bad_host"}, 421)
+        if stranger(request.headers):
+            return JSONResponse({"error": "not_owner"}, 403)
         origin = request.headers.get("origin")
         if request.method not in SAFE_METHODS:
-            admin = auth.is_admin(request.headers.get("authorization"))
+            admin = admin_request(request.headers)
             if not admin and origin not in origins:
                 return JSONResponse({"error": "bad_origin"}, 403)
             length = request.headers.get("content-length")
@@ -126,13 +145,13 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
             return JSONResponse({"error": "bad_origin"}, 403)
         response = await call_next(request)
         response.headers.update(HEADERS)
-        response.headers["Content-Security-Policy"] = CSP.format(port=port)
+        response.headers["Content-Security-Policy"] = csp
         if request.url.path.startswith("/v1/"):
             response.headers["Cache-Control"] = "no-store"
         return response
 
     def owner(request: Request) -> None:
-        if auth.is_admin(request.headers.get("authorization")):
+        if admin_request(request.headers):
             return
         session = auth.session(request.cookies.get(COOKIE))
         if not session:
@@ -171,7 +190,7 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
 
     @app.post("/v1/auth/launch-code", dependencies=[Depends(owner)])
     async def launch_code(request: Request):
-        if not auth.is_admin(request.headers.get("authorization")):
+        if not admin_request(request.headers):
             raise WorldError("forbidden", "Only the local command line can read a code", 403)
         return {"code": auth.new_code()}
 
@@ -180,7 +199,8 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
         body = await body_of(request, SessionExchange)
         token, csrf = auth.exchange(body.code)
         response = JSONResponse({"authenticated": True, "csrf": csrf})
-        response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict", path="/")
+        response.set_cookie(COOKIE, token, max_age=SESSION_DAYS * 86400, httponly=True, samesite="strict", path="/",
+                            secure=request.headers.get("host") == remote_host)
         return response
 
     @app.delete("/v1/session", dependencies=[Depends(owner)])
@@ -345,6 +365,7 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
     @app.websocket("/v1/live")
     async def live(socket: WebSocket):
         if (socket.headers.get("host") not in hosts or socket.headers.get("origin") not in origins
+                or stranger(socket.headers)
                 or not auth.session(socket.cookies.get(COOKIE))):
             await socket.close(code=4401)
             return

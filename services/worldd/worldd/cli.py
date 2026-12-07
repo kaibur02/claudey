@@ -47,7 +47,9 @@ def serve(args) -> int:
         return 1
     os.umask(0o077)
     world = World(args.home, seed=args.seed)
-    app = create_app(world, port=args.port, static=default_static())
+    app = create_app(world, port=args.port, static=default_static(),
+                     remote_origin=os.environ.get("CLAUDEY_REMOTE_ORIGIN") or None,
+                     remote_user=os.environ.get("CLAUDEY_REMOTE_USER") or None)
     print(f"Claudey's world is at http://127.0.0.1:{args.port}  (data: {args.home})", flush=True)
     uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning", access_log=False,
                 ws_max_size=8192, timeout_graceful_shutdown=3)

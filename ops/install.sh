@@ -1,5 +1,6 @@
 #!/bin/sh
-# Build a versioned release and install it for this user. Does not enable start at login.
+# Build a versioned release and install it for this user. Does not change whether it starts at login
+# (systemctl --user enable claudey) or whether it is reachable from a phone (ops/remote.sh).
 # Usage: ops/install.sh
 set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
