@@ -34,6 +34,8 @@ MIN_FREE_BYTES = 200 * 1024 * 1024
 REPLY_DELAY_MS = 2500
 MAX_STEP_ATTEMPTS = 3
 EVENT_RETENTION = 20_000
+WISH_WEIGHT = 0.6  # evidence weight dialogue gives an open request
+GRANTED_WEIGHT = 0.15
 
 EXPRESSION_BY_ACTIVITY = {"idle": "content", "walk": "content", "sit": "thoughtful", "work": "thoughtful",
                           "rest": "sleepy", "look": "curious"}
@@ -565,6 +567,7 @@ class World:
             memory_id = self.memory.add(
                 "episode", f"I {verb} “{project['title']}” ({project['subject']}).",
                 tags=[project["tool"], project["subject"]], private=visibility == "private")
+            self._settle_wishes(tx, project)
             s["completed"] += 1
             s["sinceReflection"].append(memory_id)
             s["projectId"] = None
@@ -586,6 +589,17 @@ class World:
         self._gesture("cheer", 2200, "proud")
         s["until"] = s["world_ms"] + 12_000
         self._status(f"finished “{project['title']}”")
+
+    def _settle_wishes(self, tx, project: dict) -> None:
+        """A granted request settles into a mild liking instead of steering every later choice."""
+        subject, tool = f"subject:{project['subject']}", f"tool:{project['tool']}"
+        wishes = tx.all("SELECT DISTINCT e.memory_id FROM preference_evidence e WHERE e.delta >= ? AND "
+                        "(e.key=? OR (e.key=? AND NOT EXISTS (SELECT 1 FROM preference_evidence s WHERE "
+                        "s.memory_id=e.memory_id AND s.delta >= ? AND s.key LIKE 'subject:%')))",
+                        (WISH_WEIGHT, subject, tool, WISH_WEIGHT))
+        for wish in wishes:
+            tx.execute("UPDATE preference_evidence SET delta=? WHERE memory_id=? AND delta >= ?",
+                       (GRANTED_WEIGHT, wish["memory_id"], WISH_WEIGHT))
 
     def _reflect(self) -> None:
         s = self.state

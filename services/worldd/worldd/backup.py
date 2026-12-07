@@ -50,10 +50,18 @@ def create(world, root: Path | None = None, keep: int = KEEP) -> Path:
         copy.execute("PRAGMA journal_mode=DELETE")
         copy.close()
         (partial / "objects").mkdir(mode=0o700)
+        # Backups share one copy of each immutable file. It is a real copy, independent of the live store.
+        pool = root / "pool"
+        pool.mkdir(exist_ok=True, mode=0o700)
         files = []
         for digest in sorted(digests):
             data = world.blobs.read(digest)  # verifies the digest
-            (partial / "objects" / digest).write_bytes(data)
+            shared = pool / digest
+            if not shared.exists() or _sha(shared) != digest:
+                staged = pool / f".{digest}"
+                staged.write_bytes(data)
+                os.replace(staged, shared)
+            os.link(shared, partial / "objects" / digest)
             files.append({"digest": digest, "size": len(data)})
         manifest = {"schemaVersion": 1, "dbSchema": SCHEMA_VERSION, "createdAt": world.clock.iso(),
                     "creatureId": creature, "epoch": epoch, "stateRevision": seq,
@@ -67,6 +75,9 @@ def create(world, root: Path | None = None, keep: int = KEEP) -> Path:
             tx.execute("DELETE FROM meta WHERE key='backup_lease'")
     for old in sorted(p for p in root.glob("backup-*") if p.is_dir())[:-keep]:
         shutil.rmtree(old)
+    for shared in (root / "pool").iterdir():
+        if shared.stat().st_nlink == 1:  # no remaining backup refers to it
+            shared.unlink()
     return target
 
 
