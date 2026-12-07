@@ -43,7 +43,7 @@ the clock.
 ## Not yet verified
 
 - 24-hour soak: running from 7 December with browser visits, backups and one kill (`ops/soak.py`; results in
-  `~/.local/share/claudey-soak/run3/summary.json`). It does not cover an upgrade.
+  `~/.local/share/claudey-soak/run4/summary.json`). It does not cover an upgrade.
 - Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
