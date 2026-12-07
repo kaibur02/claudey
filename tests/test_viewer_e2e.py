@@ -129,7 +129,7 @@ def test_s05_typing_during_a_send_is_not_wiped(session):
 def test_s04_work_appears_in_the_gallery_and_downloads(session):
     _, page, _ = session
     page.get_by_role("button", name="Gallery").click()
-    sync_api.expect(page.locator(".gallery figure").first).to_be_visible(timeout=90_000)
+    sync_api.expect(page.locator(".gallery figure").first).to_be_visible(timeout=240_000)  # he may take a 90 s nap before his first project
     page.locator(".gallery .thumb").first.click()
     with page.expect_download() as download:
         page.locator("dialog a", has_text="Save").last.click()
