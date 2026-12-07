@@ -24,6 +24,7 @@ def test_he_goes_to_the_desk_and_hands_over_what_was_built(make_world):
     launched = []
     world = asked(make_world, launched)
     run_until(world, lambda: launched, limit=120)
+    assert not world.memory.preferences().get("subject:night")  # "office space" is not a wish for stars
     assert world.state["creature"]["station"] == "desk"
     assert launched[0].request["context"]["tool"] == "build"
     assert "office" in launched[0].request["context"]["request"]

@@ -984,6 +984,11 @@ class World:
             moves, refused = self._accept(tx, calls, row["id"])
             made = next((c for c in calls if c.name in MADE), None)
             held = made is not None and made.name == "build" and not refused and self.broker.waiting_reason()
+            if made:  # learn only the wish that was understood, not whatever other words suggest
+                wanted = {"paint": lambda: made.args.subject, "write": lambda: made.args.kind, "build": lambda: None}[made.name]()
+                for key in dialogue.feedback(row["body"])[2]:
+                    if made.name == "build" or (key.startswith("subject:") and key != f"subject:{wanted}"):
+                        deltas.pop(key, None)
             if not made and intent == "wish":
                 # The word rules heard a wish but could not tell what: say so, and learn nothing from a guess.
                 deltas, intent, expression = {}, "unclear", "curious"
