@@ -149,7 +149,7 @@ def test_a_checked_route_turns_itself_off_when_the_program_changes(tmp_path, mon
     assert qualify_with(tmp_path, home, monkeypatch, binary, ["y", "y"]) == 0
     registry, claude = providers.Registry(home), providers.PROVIDERS["claude"]
     assert registry.status(claude) == "ok" and (home / "providers.json").stat().st_mode & 0o777 == 0o600
-    registry.note_failure(claude, "quota_exhausted")
+    registry.note_failure("claude", "quota_exhausted")
     assert registry.status(claude) == "quota_exhausted"
     os.utime(binary, ns=(1, 1))
     assert registry.status(claude) == "version_changed"

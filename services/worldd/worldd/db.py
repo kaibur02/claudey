@@ -13,7 +13,7 @@ from pathlib import Path
 
 from .clock import Clock
 
-SCHEMA_VERSION = 1
+SCHEMA_VERSION = 2
 
 MIGRATIONS: dict[int, str] = {
     1: """
@@ -61,6 +61,10 @@ CREATE TABLE audit(id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, det
 CREATE INDEX events_at ON events(at);
 CREATE INDEX runs_at ON runs(at);
 CREATE INDEX reservations_at ON reservations(at);
+""",
+    2: """
+CREATE TABLE spend(attempt_id TEXT PRIMARY KEY, at TEXT NOT NULL, reserved_micros INTEGER NOT NULL,
+  actual_micros INTEGER);
 """,
 }
 

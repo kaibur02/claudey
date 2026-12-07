@@ -224,6 +224,7 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
     async def get_settings():
         revision, doc = world.settings.current()
         return JSONResponse({"revision": revision, "settings": doc.model_dump(), "providers": world.broker.describe(),
+                             "chat": world.broker.chat_state(),
                              "usage": world.broker.usage_window()}, headers={"ETag": world.settings.etag()})
 
     @app.patch("/v1/settings", dependencies=[Depends(owner)])

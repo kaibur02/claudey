@@ -355,6 +355,13 @@
      "title": "Attempttimeoutms",
      "type": "integer"
     },
+    "maxChatCalls": {
+     "default": 30,
+     "maximum": 1000,
+     "minimum": 0,
+     "title": "Maxchatcalls",
+     "type": "integer"
+    },
     "maxCloudAttempts": {
      "default": 0,
      "maximum": 1000,
@@ -367,6 +374,13 @@
      "maximum": 4,
      "minimum": 0,
      "title": "Maxconcurrentcloud",
+     "type": "integer"
+    },
+    "maxPaidMicrosPerDay": {
+     "default": 250000,
+     "maximum": 100000000,
+     "minimum": 0,
+     "title": "Maxpaidmicrosperday",
      "type": "integer"
     },
     "maxWorkerMsPerWindow": {
@@ -706,8 +720,10 @@
      "$ref": "#/$defs/Limits",
      "default": {
       "attemptTimeoutMs": 90000,
+      "maxChatCalls": 30,
       "maxCloudAttempts": 0,
       "maxConcurrentCloud": 0,
+      "maxPaidMicrosPerDay": 250000,
       "maxWorkerMsPerWindow": 0,
       "strict": true,
       "windowSec": 3600

@@ -66,6 +66,8 @@ export interface Limits {
   maxConcurrentCloud: number;
   maxWorkerMsPerWindow: number;
   attemptTimeoutMs: number;
+  maxChatCalls: number;
+  maxPaidMicrosPerDay: number;
   strict: boolean;
 }
 

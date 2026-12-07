@@ -114,3 +114,6 @@ h3 { font-size: 0.95rem; margin: 14px 0 2px; }
   .card { max-width: 60vw; }
 }
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto !important; } }
+
+.chat-note { margin: 0; padding: 6px 14px 0; font-size: 0.8rem; opacity: 0.75; }
+.chat-note a { color: inherit; }

@@ -56,8 +56,9 @@ the clock.
 - Room décor is fixed apart from the framed painting; owner-placed props are not implemented.
 - Desktop notifications for notes, CPU/memory budgets in the settings panel (they are fixed in the service
   unit) are not implemented.
-- Provider routes (docs/providers.md) cover creative work only. Not built: model-driven chat, planning or
-  reflection, a local model, a paid API route, and reading account allowance. Jobs record which context
+- Providers (docs/providers.md): creative work through three CLIs, chat through Claude Haiku (API) or a
+  ChatGPT plan. Neither chat route has run against a real account. Not built: model-driven planning or
+  reflection, a local model, Gemini chat, and reading account allowance. Jobs record which context
   categories left the machine in the audit table; the Activity tab does not show that yet.
 - Character meshes are rigid-weighted parts with blended fin tips; there are no foot IK or physics.
 - Language is rule-based: replies and writing are assembled from templates and real world events.

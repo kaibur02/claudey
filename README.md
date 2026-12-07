@@ -2,7 +2,7 @@
 
 A small robot pet who lives in a room on your PC. He chooses things to do, paints and writes with his
 own little apps, remembers what happened, and leaves things for you to find. The daemon keeps him going
-while the browser is closed. It works fully offline. Cloud providers are optional, off until you check them, and used only for pictures and pages.
+while the browser is closed. It works fully offline. AI providers are optional and off until you connect them: chat through Claude Haiku or your ChatGPT plan, and pictures and pages through Claude Code, Codex or Antigravity.
 
 ## Use it
 

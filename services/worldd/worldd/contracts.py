@@ -102,6 +102,8 @@ class Limits(Strict):
     maxConcurrentCloud: Annotated[int, Field(ge=0, le=4)] = 0
     maxWorkerMsPerWindow: Annotated[int, Field(ge=0, le=86_400_000)] = 0
     attemptTimeoutMs: Annotated[int, Field(ge=1000, le=600_000)] = 90_000
+    maxChatCalls: Annotated[int, Field(ge=0, le=1000)] = 30  # per window, separate from creative jobs
+    maxPaidMicrosPerDay: Annotated[int, Field(ge=0, le=100_000_000)] = 250_000  # millionths of a US dollar
     strict: bool = True
 
 

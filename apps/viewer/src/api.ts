@@ -26,6 +26,7 @@ export interface Provider {
 }
 export interface SettingsDoc {
   revision: number; settings: Settings; providers: Provider[]; etag: string;
+  chat: { route: string; blocked: string | null };
   usage: { windowSec: number; attempts: number; workerMs: number; inFlight: number };
 }
 export interface Run {

@@ -38,6 +38,7 @@ class Adapter:
     unavailable: str | None = None
     launch: Callable[[dict], "Handle"] | None = None
     status: Callable[[], str] = field(default=lambda: "ok")  # ok | auth_expired | quota_exhausted
+    price: Callable[[int], int] | None = None  # paid routes: most a request of this many bytes can cost
 
 
 class Handle:
@@ -116,13 +117,15 @@ REASONS = {"not_set_up": "Not set up. Run: claudey providers test <name>",
            "version_changed": "The program was updated since you checked it. Run the test again.",
            "account_changed": "You switched accounts since you checked it. Run the test again.",
            "auth_expired": "Signed out. Sign in with the provider's own program, then run the test again.",
-           "quota_exhausted": "Usage limit reached. Trying again later."}
+           "quota_exhausted": "Usage limit reached. Trying again later.",
+           "not_eligible": "OpenAI says this account or region cannot use its plan this way."}
 
 
 def default_adapters(home: Path | None = None) -> list[Adapter]:
-    from . import providers  # providers builds on this module
+    from . import chat, providers  # both build on this module
 
-    return [Adapter(LOCAL, "local", "inference", ROLES, "Local rules (offline)"), *providers.adapters(home)]
+    return [Adapter(LOCAL, "local", "inference", ROLES, "Local rules (offline)"), *chat.adapters(home),
+            *providers.adapters(home)]
 
 
 class Broker:
@@ -164,6 +167,16 @@ class Broker:
             return self.adapters[LOCAL], reason
         return adapter, None
 
+    def chat_state(self) -> dict:
+        """Which route chat is set to, and why it is not being used if it is not."""
+        wanted = self.settings.doc.routes.dialogue
+        _, reason = self.resolve("dialogue")
+        if reason is None and wanted != LOCAL:
+            used = self.usage_window()
+            if used["chatCalls"] >= self.settings.doc.limits.maxChatCalls:
+                reason = "cap_chat"
+        return {"route": wanted, "blocked": reason}
+
     def record_run(self, role: str, route: str, reason: str, status: str, duration_ms: int,
                    usage: dict | None = None, job_id: str | None = None) -> str:
         run_id = new_id("r")
@@ -188,14 +201,21 @@ class Broker:
         return int(self.store.meta("policy_fence", "0"))
 
     def usage_window(self) -> dict:
+        """Creative jobs and chat are counted apart, so neither can starve the other."""
         limits = self.settings.doc.limits
         since = iso(self._now() - timedelta(seconds=limits.windowSec))
-        row = self.store.one("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(used_ms, reserved_ms)),0) AS ms "
-                             "FROM reservations WHERE at > ?", (since,))
-        running = self.store.one("SELECT COUNT(*) AS n FROM jobs WHERE status='running'")["n"]
-        return {"windowSec": limits.windowSec, "attempts": row["n"], "workerMs": row["ms"], "inFlight": running}
+        counted = ("SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(r.used_ms, r.reserved_ms)),0) AS ms "
+                   "FROM reservations r JOIN jobs j ON j.id=r.job_id WHERE r.at > ? AND (j.role='dialogue') = ?")
+        row, talk = self.store.one(counted, (since, 0)), self.store.one(counted, (since, 1))
+        running = self.store.one("SELECT COALESCE(SUM(role!='dialogue'),0) AS work, COALESCE(SUM(role='dialogue'),0) AS talk "
+                                 "FROM jobs WHERE status='running'")
+        paid = self.store.one("SELECT COALESCE(SUM(COALESCE(actual_micros, reserved_micros)),0) AS m FROM spend "
+                              "WHERE at > ?", (iso(self._now() - timedelta(days=1)),))
+        return {"windowSec": limits.windowSec, "attempts": row["n"], "workerMs": row["ms"], "inFlight": running["work"],
+                "chatCalls": talk["n"], "chatInFlight": running["talk"], "paidMicrosToday": paid["m"]}
 
-    def admit(self, adapter: Adapter, role: str, *, project_id=None, target_id=None, expected_revision=None) -> dict:
+    def admit(self, adapter: Adapter, role: str, *, project_id=None, target_id=None, expected_revision=None,
+              timeout_ms: int | None = None, request_bytes: int = 0) -> dict:
         """Reserve a slot and create the job in one transaction. Raises WorldError when over any cap."""
         limits = self.settings.doc.limits
         with self.store.write() as tx:
@@ -203,23 +223,37 @@ class Broker:
             if reason:
                 raise WorldError(reason, f"Route {adapter.id} is not eligible: {reason}", 409)
             used = self.usage_window()
-            if used["attempts"] + 1 > limits.maxCloudAttempts:
-                raise WorldError("cap_attempts", "Attempt cap for this window is used up", 429)
-            if used["inFlight"] + 1 > limits.maxConcurrentCloud:
-                raise WorldError("cap_concurrency", "Too many cloud jobs in flight", 429)
-            if used["workerMs"] + limits.attemptTimeoutMs > limits.maxWorkerMsPerWindow:
-                raise WorldError("cap_runtime", "Not enough runtime budget left in this window", 429)
+            if role == "dialogue":
+                if used["chatCalls"] + 1 > limits.maxChatCalls:
+                    raise WorldError("cap_chat", "Chat limit for this window is used up", 429)
+                if used["chatInFlight"]:
+                    raise WorldError("cap_concurrency", "A chat reply is already on its way", 429)
+            else:
+                if used["attempts"] + 1 > limits.maxCloudAttempts:
+                    raise WorldError("cap_attempts", "Attempt cap for this window is used up", 429)
+                if used["inFlight"] + 1 > limits.maxConcurrentCloud:
+                    raise WorldError("cap_concurrency", "Too many cloud jobs in flight", 429)
+                if used["workerMs"] + limits.attemptTimeoutMs > limits.maxWorkerMsPerWindow:
+                    raise WorldError("cap_runtime", "Not enough runtime budget left in this window", 429)
+            timeout_ms = timeout_ms or limits.attemptTimeoutMs
+            cost = None
+            if adapter.billing == "paid" and adapter.price:
+                cost = adapter.price(request_bytes)
+                if used["paidMicrosToday"] + cost > limits.maxPaidMicrosPerDay:
+                    raise WorldError("cap_spend", "Today's spending ceiling is reached", 429)
             now = iso(self._now())
             tx.execute("INSERT INTO meta VALUES('latest_utc',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", (now,))
             job = {"jobId": new_id("j"), "attemptId": new_id("t"), "generation": 1, "fence": self.fence(),
                    "role": role, "route": adapter.id, "projectId": project_id, "targetId": target_id,
                    "expectedRevision": expected_revision, "settingsRevision": self.settings.rev,
-                   "deadlineMs": limits.attemptTimeoutMs}
+                   "deadlineMs": timeout_ms}
             tx.execute("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
                        (job["jobId"], role, adapter.id, project_id, "running", 1, job["fence"], target_id,
                         expected_revision, self.settings.rev, now, now))
             tx.execute("INSERT INTO reservations VALUES(?,?,?,?,?,?,?)",
-                       (job["attemptId"], job["jobId"], adapter.id, now, limits.attemptTimeoutMs, None, "reserved"))
+                       (job["attemptId"], job["jobId"], adapter.id, now, timeout_ms, None, "reserved"))
+            if cost is not None:
+                tx.execute("INSERT INTO spend VALUES(?,?,?,NULL)", (job["attemptId"], now, cost))
             tx.emit("job.started", {"jobId": job["jobId"], "route": adapter.id, "role": role})
         return job
 
@@ -262,6 +296,9 @@ class Broker:
             if inserted:
                 tx.execute("UPDATE reservations SET used_ms=?, state=? WHERE attempt_id=?",
                            (None if uncertain else elapsed_ms, "uncertain" if uncertain else "settled", job["attemptId"]))
+                actual = (result.get("usage") or {}).get("costMicros")
+                if actual is not None:
+                    tx.execute("UPDATE spend SET actual_micros=? WHERE attempt_id=?", (actual, job["attemptId"]))
 
     def guard(self, job: dict):
         """Commit-time check: job, attempt, generation, policy fence and consent must all still hold."""
@@ -276,7 +313,9 @@ class Broker:
     def revoked(self, job: dict) -> bool:
         """A route change alone lets an in-flight job finish; losing eligibility does not."""
         adapter = self.adapters.get(job["route"])
-        return (adapter is None or self.settings.doc.limits.maxCloudAttempts == 0
+        limits = self.settings.doc.limits
+        allowance = limits.maxChatCalls if job["role"] == "dialogue" else limits.maxCloudAttempts
+        return (adapter is None or allowance == 0
                 or self.refusal(adapter, job["role"]) is not None)
 
     def finish(self, job: dict, status: str, reason: str, usage: dict | None = None) -> None:

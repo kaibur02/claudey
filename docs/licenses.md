@@ -9,19 +9,30 @@ from the owner's reference sheet (`docs/reference/`).
 |---|---|---|
 | annotated-doc | 0.0.7 | MIT |
 | annotated-types | 0.8.0 | MIT |
+| anthropic | 2.17.0 | Apache-2.0 |
 | anyio | 4.16.0 | MIT |
+| cffi | 2.1.1 | MIT-0 |
 | click | 8.5.1 | BSD-3-Clause |
+| cryptography | 51.0.1 | Apache-2.0 OR BSD-3-Clause |
+| docstring-parser | 0.18.0 | MIT |
 | fastapi | 0.165.2 | MIT |
 | h11 | 0.16.0 | MIT License |
+| httpcore2 | 2.18.0 | BSD-3-Clause |
 | httptools | 0.9.0 | MIT |
+| httpx2 | 2.18.0 | BSD-3-Clause |
 | idna | 3.21 | BSD-3-Clause |
+| jiter | 0.19.0 | MIT |
 | opentelemetry-api | 1.46.1 | Apache-2.0 |
 | pillow | 13.0.0 | MIT-CMU |
+| pycparser | 3.12 | BSD-3-Clause |
 | pydantic | 2.14.4 | MIT |
 | pydantic-core | 2.50.5 | MIT |
+| pyjwt | 2.15.1 | MIT |
 | python-dotenv | 1.2.4 | BSD-3-Clause |
 | pyyaml | 6.0.4 | MIT License |
+| sniffio | 1.3.1 | MIT OR Apache-2.0 |
 | starlette | 1.10.0 | BSD-3-Clause |
+| truststore | 0.10.5 | MIT |
 | typing-extensions | 4.16.0 | PSF-2.0 |
 | typing-inspection | 0.4.5 | MIT |
 | uvicorn | 0.55.0 | BSD-3-Clause |

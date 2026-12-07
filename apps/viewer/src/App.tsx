@@ -170,7 +170,7 @@ function World() {
             </button>
           ))}
         </nav>
-        {tab === "inbox" && <Inbox messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
+        {tab === "inbox" && <Inbox chat={settings.chat} messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
         {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
         {tab === "memories" && <Memories version={version} />}
         {tab === "activity" && <Activity version={version} />}

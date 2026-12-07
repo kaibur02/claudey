@@ -15,7 +15,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import art, characters, dialogue, room, writing
+from . import art, characters, chat, dialogue, room, writing
 from .actions import Tools
 from .artifacts import Blobs
 from .broker import LOCAL, Adapter, Broker, default_adapters
@@ -588,6 +588,9 @@ class World:
 
     def _collect_jobs(self) -> None:
         for job, result in self.broker.poll():
+            if job["role"] == "dialogue":
+                self._collect_reply(job, result)
+                continue
             project = self.project(job["projectId"])
             status, reason, usage = result.get("status", "failed"), result.get("reason", ""), result.get("usage")
             if status == "succeeded" and project and project["status"] == "active":
@@ -597,6 +600,20 @@ class World:
                 except WorldError as exc:
                     status, reason = ("cancelled" if exc.code == "fenced" else "failed"), exc.code
             self.broker.finish(job, status, reason or status, usage)
+
+    def _collect_reply(self, job: dict, result: dict) -> None:
+        status, reason = result.get("status", "failed"), result.get("reason", "")
+        row = self.store.one("SELECT * FROM messages WHERE id=? AND status IN ('queued','deferred')", (job["targetId"],))
+        if status == "succeeded" and row:
+            text = chat.tidy(str(result.get("text", "")))
+            try:
+                if not text:
+                    raise WorldError("malformed_output", "Empty reply")
+                self._reply_to(row, None, remote=text, guard=self.broker.guard(job))
+                reason = "replied"
+            except WorldError as exc:
+                status, reason = ("cancelled" if exc.code == "fenced" else "failed"), exc.code
+        self.broker.finish(job, status, reason or status, result.get("usage"))
 
     def _commit_delegated(self, job: dict, project: dict, result: dict) -> None:
         proposed = result.get("actions")
@@ -747,22 +764,68 @@ class World:
                              "ORDER BY rowid LIMIT 1")
         if not row or (self.clock.utc() - parse(row["at"])).total_seconds() * 1000 < REPLY_DELAY_MS:
             return
-        started = time.monotonic()
-        _, fallback = self.broker.resolve("dialogue")
-        last = self.store.one("SELECT title, tool, subject FROM projects WHERE status='done' "
+        adapter, fallback = self.broker.resolve("dialogue")
+        earlier = self.store.one("SELECT status, route FROM jobs WHERE role='dialogue' AND target_id=?", (row["id"],))
+        if earlier:
+            if earlier["status"] == "running":
+                return  # his words are on their way
+            fallback = f"{earlier['route']} gave no reply"  # never asked twice about one message
+        elif adapter.id != LOCAL:
+            fallback = self._ask_model(adapter, row)
+            if fallback is None:
+                return
+        self._reply_to(row, fallback)
+
+    def _last_work(self):
+        return self.store.one("SELECT title, tool, subject FROM projects WHERE status='done' "
                               "ORDER BY updated_at DESC, rowid DESC LIMIT 1")
+
+    def _ask_model(self, adapter: Adapter, row) -> str | None:
+        """Send a chat request. Returns None when sent, or why local rules must answer instead."""
+        history = self.store.all("SELECT role, body FROM messages WHERE rowid <= (SELECT rowid FROM messages WHERE id=?) "
+                                 "ORDER BY rowid DESC LIMIT ?", (row["id"], chat.HISTORY_MESSAGES))
+        memories = [r["text"] for r in self.store.all(
+            "SELECT text FROM memories WHERE private=0 ORDER BY rowid DESC LIMIT 5")]
+        traits = self.settings.doc.personality
+        last = self._last_work()
+        instructions, messages = chat.build_context(
+            name=self.creature["name"], doing=self.state["status"], last_work=last["title"] if last else None,
+            traits={"curious": traits.curiosity, "playful": traits.playfulness, "calm": traits.calm,
+                    "affectionate": traits.sociability},
+            memories=memories, history=[dict(r) for r in reversed(history)])
+        size = len(dumps([instructions, messages]).encode())
+        try:
+            job = self.broker.admit(adapter, "dialogue", target_id=row["id"], timeout_ms=chat.CHAT_TIMEOUT_MS,
+                                    request_bytes=size)
+        except WorldError as error:
+            return error.code
+        with self.store.write() as tx:
+            tx.audit("job.context", {"jobId": job["jobId"], "route": adapter.id,
+                                     "categories": ["conversation", "current_activity", "shared_memories"],
+                                     "bytes": size})
+        self.broker.start(job, {"schemaVersion": 1, "role": "dialogue", "deadlineMs": job["deadlineMs"],
+                                "instructions": instructions, "messages": messages})
+        return None
+
+    def _reply_to(self, row, fallback: str | None, remote: str | None = None, guard=None) -> None:
+        """Post the reply. What he learns from the message is always worked out locally."""
+        started = time.monotonic()
+        last = self._last_work()
         context = {"name": self.creature["name"], "energy": self.state["energy"], "doing": self.state["status"],
                    "last_work": last["title"] if last else None,
                    "last_keys": {f"tool:{last['tool']}": 1, f"subject:{last['subject']}": 1} if last else {}}
         text, intent, deltas, expression = dialogue.reply(self.rng("reply", row["id"]), row["body"], context)
         with self.store.write() as tx:
+            if guard:
+                guard(tx)  # a reply that lost its permission is dropped, not posted
             self.memory.add("heard", row["body"][:300], tags=[intent], provenance=f"owner message {row['id']}",
                             private=True, preferences=deltas)
-            self._insert_message(tx, "creature", text, [], row["id"], None, "delivered")
+            self._insert_message(tx, "creature", remote or text, [], row["id"], None, "delivered")
             tx.execute("UPDATE messages SET status='answered' WHERE id=?", (row["id"],))
             tx.emit("message.updated", {"id": row["id"], "status": "answered"})
-            self.broker.record_run("dialogue", LOCAL, f"reply ({intent})" + (f"; local fallback: {fallback}" if fallback else ""),
-                                   "succeeded", int((time.monotonic() - started) * 1000))
+            if not remote:  # a model's reply is already recorded as its job
+                note = f"reply ({intent})" + (f"; local fallback: {fallback}" if fallback else "")
+                self.broker.record_run("dialogue", LOCAL, note, "succeeded", int((time.monotonic() - started) * 1000))
         if intent == "wish":
             # A suggestion brings the next decision forward; it does not take over the one underway.
             self.state["nextGoalAt"] = min(self.state["nextGoalAt"], self.state["world_ms"] + 20_000)

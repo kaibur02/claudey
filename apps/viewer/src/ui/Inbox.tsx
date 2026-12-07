@@ -3,7 +3,27 @@ import { mutate, type GalleryItem, type Message } from "../api";
 
 const when = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
-export function Inbox({ messages, artifacts, name, onOpen, onChanged }: {
+const WHY: Record<string, string> = {
+  unavailable: "not available", unknown_route: "unknown route", not_set_up: "not connected yet",
+  auth_expired: "signed out", quota_exhausted: "usage limit reached", not_eligible: "your account cannot use it",
+  paid_route_not_allowed: "paid API use is switched off in Settings", unbounded_in_strict_mode: "Strict is on in Settings",
+  held_after_restore: "on hold after a restore", cap_chat: "chat limit reached for now",
+};
+
+function ChatNote({ chat }: { chat: { route: string; blocked: string | null } }) {
+  if (chat.route === "local.rules") return null;
+  const plan = chat.route === "chatgpt.chat";
+  const label = plan ? "ChatGPT plan" : "Claude Haiku (paid API)";
+  return (
+    <p className="chat-note">
+      {chat.blocked ? `Replying locally: ${label}, ${WHY[chat.blocked] ?? chat.blocked}.` : `Using ${label}.`}
+      {plan && <> <a href="https://chatgpt.com/settings/usage" target="_blank" rel="noreferrer">Manage usage</a></>}
+    </p>
+  );
+}
+
+export function Inbox({ chat, messages, artifacts, name, onOpen, onChanged }: {
+  chat: { route: string; blocked: string | null };
   messages: Message[]; artifacts: GalleryItem[]; name: string;
   onOpen(id: string): void; onChanged(): void;
 }) {
@@ -53,13 +73,14 @@ export function Inbox({ messages, artifacts, name, onOpen, onChanged }: {
             ))}
             <small>
               {when(message.at)}
-              {message.role === "owner" && ` · ${message.status === "queued" ? "waiting for a reply" : message.status === "deferred" ? "he will reply when he is running again" : message.status}`}
+              {message.role === "owner" && ` · ${message.status === "queued" ? "thinking of a reply" : message.status === "deferred" ? "he will reply when he is running again" : message.status}`}
             </small>
           </div>
         ))}
         <div ref={end} />
       </div>
       {error && <p className="error" role="alert">{error}</p>}
+      <ChatNote chat={chat} />
       <form className="composer" onSubmit={submit}>
         <textarea aria-label={`Message ${name}`} placeholder={`Write to ${name}…`} value={draft} maxLength={2000} rows={2}
           onChange={(e) => { setDraft(e.target.value); key.current = crypto.randomUUID(); }}

@@ -1,19 +1,50 @@
 # Cloud providers
 
-Claudey runs on local rules. Optionally, your own Claude Code, Codex or Antigravity sign-in can make
-one picture or page per project. All three are **off** until you check them yourself.
+Claudey runs on local rules. Two optional things can use a model, and everything is **off** until you
+turn it on yourself:
 
-## What a provider is used for
+- **Chat:** Claude Haiku (API key) or your ChatGPT plan.
+- **Making things:** your Claude Code, Codex or Antigravity sign-in makes one picture or page per project.
+
+## Chat
+
+| | Claude Haiku | ChatGPT plan |
+|---|---|---|
+| Connect | `claudey providers connect haiku` | `claudey providers connect chatgpt` |
+| Billing | Per token to your Anthropic Console account. Claude Pro includes no API credit | Your plan's limits. Plus has a five-hour limit shared with your other apps and Codex |
+| In Settings | Choose it under *Talking to you* and turn on *Allow paid API use* | Choose it under *Talking to you* and turn *Strict* off |
+| Limits | Replies per window (30) and a daily spending ceiling (25 cents) | Replies per window (30). OpenAI's preview accepts no reply length limit |
+
+**Sent with each reply:** up to 12 recent messages, what he is doing, the title of his last finished
+work and up to five non-private memories, capped at about 8 KB. **Never sent:** private diary pages,
+your files, private memories. Turning a route on sends your conversation to that company.
+
+The model only writes the words. Likes, dislikes and requests are still learned locally. If a reply
+takes more than 25 seconds, fails, is refused or is over a limit, he answers with local rules, and the
+Inbox says why. A message is never sent twice. Stop and Pause cancel a reply in progress.
+
+`claudey providers disconnect <name>` removes the key, or signs out and revokes the ChatGPT session.
+Credentials live in `~/.local/share/claudey/secrets/` (owner-only). Backups never include them, so
+connect again after a restore. `ops/uninstall.sh` keeps them unless you pass `--purge`; disconnect first
+if you mean to remove them.
+
+The ChatGPT route is OpenAI's preview of
+[Sign in with ChatGPT](https://developers.openai.com/siwc/token-sharing-open-source) for locally run
+apps. Whether your account is accepted is only known once you connect.
+
+**Gemini** has no chat route: your Gemini subscription is reachable only through Antigravity, which is
+for discrete tasks. Chat through Gemini would need a separately billed API key, not built.
+
+## Making things: what a provider is used for
 
 - **Creative work only**: one job per project, which paints the whole picture or writes the whole page.
   If it is refused or fails, local rules finish the piece.
-- **Not chat, planning or reflection.** Conversation stays local. These subscription programs are
-  meant for discrete tasks (specification section 8); chat through a model would need a separately
-  billed API route or a local model, neither of which is built.
+- **Not chat, planning or reflection.** These subscription programs are meant for discrete tasks
+  (specification section 8). Chat has its own routes, above.
 - **Sent:** the project's title, subject, background and colours (or the kind of writing).
   **Never sent:** your messages, memories, files, or anything about a private page.
 
-## Turn one on
+## Turn a creative route on
 
 1. On the provider's website, switch off extra usage, overage and paid credits for the account.
    This app cannot check that, and cannot stop a charge the provider is allowed to make.
@@ -50,6 +81,8 @@ deletes itself if it cannot find the real program in `PATH`.
 These programs are not network-restricted beyond their own behaviour.
 
 ## Not yet qualified
+
+Neither chat route has been used with a real account; both are tested against stand-in servers only.
 
 The command lines were checked with no account and no network: each program accepts them and reports
 "not signed in" in the format the app expects. A successful answer from each real service is only

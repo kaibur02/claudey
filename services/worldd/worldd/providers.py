@@ -309,22 +309,29 @@ class Registry:
             return "version_changed"
         if record.get("account") != account_selection(provider):
             return "account_changed"
+        return self.resting(provider.name) or "ok"
+
+    def resting(self, name: str) -> str | None:
+        """Why a qualified route is not to be used for now."""
+        record = self.load().get(name, {})
         if record.get("authExpired"):
             return "auth_expired"
         until = record.get("cooldownUntil")
         if until and datetime.now(timezone.utc) < datetime.fromisoformat(until):
             return "quota_exhausted"
-        return "ok"
+        return None
 
-    def note_failure(self, provider: Provider, reason: str) -> None:
-        record = self.load().get(provider.name)
-        if not record or reason not in ("quota_exhausted", "auth_expired"):
+    def note_failure(self, name: str, reason: str) -> None:
+        record = self.load().get(name)
+        if not record or reason not in ("quota_exhausted", "auth_expired", "not_eligible"):
             return
         if reason == "auth_expired":
             record["authExpired"] = True
+        elif reason == "not_eligible":
+            record["notEligible"] = True
         else:
             record["cooldownUntil"] = (datetime.now(timezone.utc) + COOLDOWN).isoformat()
-        self.save(provider.name, record)
+        self.save(name, record)
 
 
 def run(provider: Provider, binary: str, home: str, request: dict, on_failure=lambda reason: None) -> ProcessHandle:
@@ -356,7 +363,7 @@ def adapters(home: Path | None) -> list[Adapter]:
         def launch(request, provider=provider):
             record = registry.load()[provider.name]
             return run(provider, record["binary"], record["accountHome"], request,
-                       lambda reason: registry.note_failure(provider, reason))
+                       lambda reason: registry.note_failure(provider.name, reason))
 
         out.append(Adapter(provider.route, provider.colour, "task", ("creative_design",), provider.label,
                            "subscription", False, launch=launch, status=status))

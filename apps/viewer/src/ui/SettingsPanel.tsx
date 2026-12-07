@@ -118,7 +118,7 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
         </fieldset>
         <fieldset>
           <legend>Thinking: which model does what</legend>
-          <p className="hint">Cloud routes only make pictures and pages. A job sends the project’s title, subject and colours, never your messages or memories.</p>
+          <p className="hint">Making things sends a project’s title, subject and colours. Chat sends your recent conversation, what he is doing and a few non-private memories. Connect either from a terminal with “claudey providers”.</p>
           <ul className="providers">
             {doc.providers.map((p) => (
               <li key={p.id}><i className={`dot ${p.provider}`} /><strong>{p.label}</strong>
@@ -145,8 +145,10 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
           {number("limits.maxConcurrentCloud", "Jobs at once", draft.limits.maxConcurrentCloud, 0, 4)}
           {number("limits.maxWorkerMsPerWindow", "Run time per window (seconds)", draft.limits.maxWorkerMsPerWindow, 0, 86400, 1000)}
           {number("limits.attemptTimeoutMs", "Give up after (seconds)", draft.limits.attemptTimeoutMs, 1, 600, 1000)}
-          {check("limits.strict", "Strict: only routes with hard limits (blocks cloud subscriptions)", draft.limits.strict)}
-          {check("allowPaidFallback", "Allow paid API use (no paid route exists)", draft.allowPaidFallback, true)}
+          {check("limits.strict", "Strict: only routes with hard limits (blocks subscriptions, including ChatGPT)", draft.limits.strict)}
+          {number("limits.maxChatCalls", "Chat replies per window", draft.limits.maxChatCalls, 0, 1000)}
+          {number("limits.maxPaidMicrosPerDay", "Paid spending ceiling per day (US cents)", draft.limits.maxPaidMicrosPerDay, 0, 10000, 10000)}
+          {check("allowPaidFallback", "Allow paid API use (Claude Haiku)", draft.allowPaidFallback)}
         </fieldset>
       </div>
       <div className="bar">
