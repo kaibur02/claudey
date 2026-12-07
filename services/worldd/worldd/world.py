@@ -698,6 +698,9 @@ class World:
                     said, calls = commands.read_answer(str(result.get("text", "")))
                 except ValueError:
                     raise WorldError("malformed_output", "The answer was not in the expected form") from None
+                if not any(c.name in ("paint", "write") for c in calls):
+                    # A model that talks about painting but forgets the command must not lose the request.
+                    calls += [c for c in commands.read_locally(row["body"]) if c.name in ("paint", "write")]
                 text = chat.tidy(said)
                 if not text:
                     raise WorldError("malformed_output", "Empty reply")

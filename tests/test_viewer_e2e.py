@@ -256,7 +256,7 @@ def test_accessibility_of_every_screen(browser, daemon):
     sync_api.expect(page.get_by_label("Sign-in code")).to_be_visible()
     problems = {"sign in": violations(page)}
     sign_in(page, daemon)
-    page.get_by_label("Message Claudey").fill("hello")
+    page.get_by_label("Message Claudey").fill("Can you paint me a sunset please")
     page.get_by_role("button", name="Send").click()
     sync_api.expect(page.locator(".bubble.creature").first).to_be_visible(timeout=20_000)
     problems["inbox"] = violations(page)

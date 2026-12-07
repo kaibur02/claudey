@@ -25,12 +25,36 @@ def test_word_rules_read_real_messages(case):
 @pytest.mark.parametrize("answer_text", [
     "I'll paint it!",
     '{"reply": "ok", "commands": [{"name": "delete_everything"}]}',
-    '{"reply": "ok", "commands": [{"name": "paint", "args": {"brief": "x", "path": "/etc"}}]}',
+    '{"reply": "ok", "commands": [{"name": "paint", "args": {}}]}',
     '{"commands": []}',
 ])
 def test_a_model_cannot_do_anything_outside_the_list(answer_text):
     with pytest.raises(ValueError):
         commands.read_answer(answer_text)
+
+
+def test_extra_fields_are_dropped_and_null_means_none():
+    _, calls = commands.read_answer('{"reply": "ok", "commands": [{"name": "paint", "args": {"brief": "x", "path": "/etc"}}]}')
+    assert calls[0].args.brief == "x" and not hasattr(calls[0].args, "path")
+    assert commands.read_answer('{"reply": "ok", "commands": null}') == ("ok", [])
+    # the shape gpt-6-luna actually produced
+    _, calls = commands.read_answer('{"reply": "ok", "commands": [{"paint": {"brief": "a sunset", "subject": "sea"}}]}')
+    assert calls[0].name == "paint" and calls[0].args.subject == "sea"
+
+
+def test_only_the_request_travels_not_the_rest_of_the_message():
+    call = commands.read_locally("My boss was awful today. Can you paint me a sunset? I feel tired.")[0]
+    assert call.args.brief == "Can you paint me a sunset?"
+
+
+def test_a_request_is_kept_even_if_the_model_forgets_the_command(make_world):
+    launched = []
+    world = talking(make_world, launched)
+    world.post_message("I want to see a sunset", [])
+    run(world, 3)
+    answer(launched[0], "I'll paint you one!")
+    run(world, 2)
+    assert world.open_requests() and replies(world) == ["I'll paint you one!"]
 
 
 SUNSET = {"name": "paint", "args": {"brief": "a sunset, peach sky and a purple ribbon", "title": "Peach Sunset"}}

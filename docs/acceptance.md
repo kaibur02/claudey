@@ -1,6 +1,6 @@
 # Acceptance report: local MVP and optional providers
 
-Version 0.4.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
+Version 0.4.1, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
 Python 3.14, Chromium 158, Playwright Firefox.
 
 Run everything with `ops/check.sh`. Tests are named by story ID.
@@ -43,14 +43,14 @@ the clock.
 ## Not yet verified
 
 - 24-hour soak: running from 7 December with browser visits, backups and one kill (`ops/soak.py`; results in
-  `~/.local/share/claudey-soak/run4/summary.json`). It does not cover an upgrade.
+  `~/.local/share/claudey-soak/run5/summary.json`). It does not cover an upgrade.
 - Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
 - A screen-reader pass. An automated WCAG 2.1 A/AA check (axe-core) of every screen passes in Chromium and
   Firefox; automated checks catch only some problems.
-- The ChatGPT route has replied on the owner's account; its answers in the new command format, and any
-  painting by a provider from a request, have not been observed yet.
+- The ChatGPT route has replied on the owner's account; four made-up messages came back correctly in the command format; any
+  painting by a provider from a request has not been observed yet.
 - Owner review of the character and room: given 2026-12-07 ("looks quite nice"); changes can follow docs/character-pipeline.md.
 
 ## Differences from the specification

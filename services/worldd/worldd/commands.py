@@ -22,7 +22,7 @@ WRITING = ("poem", "story", "ideas")  # his diary is his own; nobody orders an e
 
 
 class _Args(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
 
 class Paint(_Args):
@@ -76,6 +76,10 @@ def check(raw) -> list[Call]:
         raise ValueError("commands must be a short list")
     calls = []
     for item in raw:
+        # Models often write {"paint": {...}}; it means the same and is checked the same way.
+        if isinstance(item, dict) and len(item) == 1 and next(iter(item)) in COMMANDS:
+            name, args = next(iter(item.items()))
+            item = {"name": name, "args": args}
         if not isinstance(item, dict) or item.get("name") not in COMMANDS:
             raise ValueError("unknown command")
         try:
@@ -95,7 +99,7 @@ def instructions(stations: list[str], open_requests: list[str]) -> str:
         f"Put at most {MAX_COMMANDS} commands in the list, only when the owner is asking you to do something now "
         "or is asking again. A question or a compliment needs none. Commands:",
     ]
-    lines += [f"- {c.name}: when {c.use_when}. Example args: {c.example}" for c in COMMANDS.values()]
+    lines += [f"- when {c.use_when}: {{\"name\": \"{c.name}\", \"args\": {c.example}}}" for c in COMMANDS.values()]
     lines += [
         f"Paint subjects (pick the closest): {', '.join(f'{k} ({v})' for k, v in SUBJECTS.items())}.",
         f"Places for go_to: {', '.join(stations)}.",
@@ -115,7 +119,7 @@ def read_answer(text: str) -> tuple[str, list[Call]]:
     reply = doc.get("reply")
     if not isinstance(reply, str) or not reply.strip():
         raise ValueError("no reply in the answer")
-    return reply, check(doc.get("commands", []))
+    return reply, check(doc.get("commands") or [])
 
 
 # --- reading a message without a model ------------------------------------------------------------------
@@ -158,7 +162,10 @@ def read_locally(body: str) -> list[Call]:
         return [Call("rest", Nothing())]
     if re.search(r"\b(don'?t|do not|stop|no more)\b", low) or not re.search(ASKING, low):
         return []
-    brief = body.strip()[:240]
+    # Only the sentences about the request go further, not whatever else the message said.
+    relevant = rf"{ASKING}|{PAINT_WORDS}|{WRITE_WORDS}|\b({'|'.join(SUBJECT_HINTS.values())})\b"
+    sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", body.strip()) if s.strip()]
+    brief = " ".join(s for s in sentences if re.search(relevant, s.lower()))[:240] or body.strip()[:240]
     if re.search(WRITE_WORDS, low) and not re.search(r"\b(paint|draw|picture)", low):
         kind = "story" if "stor" in low else "ideas" if "ideas" in low else "poem"
         return [Call("write", Write(brief=brief, title=_title(body), kind=kind))]
