@@ -201,7 +201,8 @@ function World() {
           ))}
         </nav>
         {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={(id) => (id.startsWith("h_") ? setTab("home") : setOpen(id))} onChanged={() => void refresh()} />}
-        {tab === "home" && <Home version={version} name={name} />}
+        {tab === "home" && <Home version={version} name={name} character={settings.settings.display.character}
+          onLook={(id) => void mutate("PATCH", "/v1/settings", { display: { character: id } }, { "If-Match": settings.etag }).then(refresh, refresh)} />}
         {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
         {tab === "memories" && <Memories version={version} />}
         {tab === "activity" && <Activity version={version} />}

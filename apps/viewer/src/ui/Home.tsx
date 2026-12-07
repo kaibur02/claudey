@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { get, mutate, type Arrangement } from "../api";
 import { preview } from "../scene/preview";
+import { Looks } from "./Looks";
 
 const FILTERS = [["saved", "Saved"], ["proposed", "Ideas waiting"], ["archived", "Archived"], ["all", "All"]] as const;
 type Filter = (typeof FILTERS)[number][0];
@@ -37,7 +38,7 @@ function Larger({ arrangement, onApply, onClose }: { arrangement: Arrangement; o
   );
 }
 
-export function Home({ version, name }: { version: number; name: string }) {
+export function Home({ version, name, character, onLook }: { version: number; name: string; character: string; onLook(id: string): void }) {
   const [items, setItems] = useState<Arrangement[]>([]);
   const [filter, setFilter] = useState<Filter>("saved");
   const [open, setOpen] = useState<string | null>(null);
@@ -57,6 +58,7 @@ export function Home({ version, name }: { version: number; name: string }) {
   const opened = items.find((a) => a.id === open);
   return (
     <>
+      <Looks current={character} onPick={onLook} />
       <div className="bar">
         <label>Show{" "}
           <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
