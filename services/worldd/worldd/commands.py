@@ -130,6 +130,8 @@ def instructions(stations: list[str], open_requests: list[str]) -> str:
 def read_answer(text: str) -> tuple[str, list[Call]]:
     """The model's JSON. Raises ValueError if it cannot be trusted as a whole."""
     start, end = text.find("{"), text.rfind("}")
+    if start < 0 and text.strip():
+        return text.strip(), []  # plain words: something to say and nothing to do
     if start < 0 or end <= start:
         raise ValueError("no JSON in the answer")
     doc = json.loads(text[start:end + 1])

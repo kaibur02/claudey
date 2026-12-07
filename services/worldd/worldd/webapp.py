@@ -11,12 +11,11 @@ from pathlib import Path
 
 MAX_HTML = 200_000
 POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; "
-          "media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'; "
-          "webrtc 'block'")
+          "media-src data: blob:; font-src data:; connect-src 'none'; form-action 'none'; base-uri 'none'")
 # Sent as a header by the daemon. The frame must also be sandboxed by the page that embeds it.
 HEADER = f"sandbox allow-scripts allow-pointer-lock; {POLICY}; frame-ancestors 'self'"
 
-# Runs before his code: closes the one network door the policy cannot, and shows errors instead of a blank page.
+# Runs before his code: closes the one network door a content policy does not (WebRTC), and shows errors instead of a blank page.
 GUARD = """<script>
 for (const k of ["RTCPeerConnection","webkitRTCPeerConnection","WebTransport"]) { try { delete window[k]; window[k] = undefined; } catch (e) {} }
 addEventListener("error", (e) => {

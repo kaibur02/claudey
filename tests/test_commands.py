@@ -22,8 +22,13 @@ def test_word_rules_read_real_messages(case):
         assert case["mentions"] in calls[0].args.brief.lower()
 
 
+def test_plain_words_are_a_reply_with_nothing_to_do():
+    assert commands.read_answer("I'm so glad you had fun!") == ("I'm so glad you had fun!", [])
+
+
 @pytest.mark.parametrize("answer_text", [
-    "I'll paint it!",
+    "",
+    '{"reply": "half an ans',
     '{"reply": "ok", "commands": [{"name": "delete_everything"}]}',
     '{"reply": "ok", "commands": [{"name": "paint", "args": {}}]}',
     '{"commands": []}',
