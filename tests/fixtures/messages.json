@@ -17,5 +17,12 @@
   {"says": "how was your day?", "does": []},
   {"says": "that was awesome good job. i wonder, would you be able to make a little cozy office space in three.js  on your computer?", "does": ["build"], "mentions": "office"},
   {"says": "can you build me a little snake game", "does": ["build"], "mentions": "snake"},
-  {"says": "that game was really fun", "does": []}
+  {"says": "that game was really fun", "does": []},
+  {"says": "put a cat bed by the window", "does": ["renovate"], "mentions": "cat bed"},
+  {"says": "can you rearrange your room?", "does": ["renovate"]},
+  {"says": "could you paint the walls sage green please", "does": ["renovate"]},
+  {"says": "can you add a fish tank to your home", "does": ["renovate"]},
+  {"says": "can you paint me a plant", "does": ["paint"]},
+  {"says": "can you build me a game about moving furniture", "does": ["build"]},
+  {"says": "your room looks lovely", "does": []}
 ]

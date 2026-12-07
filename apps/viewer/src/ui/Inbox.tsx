@@ -74,7 +74,7 @@ export function Inbox({ chat, voice, speaking, requests, messages, artifacts, na
             ) : <p>{message.body}</p>}
             {message.artifactIds.map((id) => (
               <button key={id} className="chip" onClick={() => onOpen(id)}>
-                Open “{artifacts.find((a) => a.id === id)?.title ?? "it"}”
+                {id.startsWith("h_") ? "See the new look" : `Open “${artifacts.find((a) => a.id === id)?.title ?? "it"}”`}
               </button>
             ))}
             <small>

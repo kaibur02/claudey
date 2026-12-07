@@ -1,4 +1,5 @@
 import { speak, voiceOf } from "./babble";
+import { Home } from "./ui/Home";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   checkSession, get, getText, loadSettings, mutate, setSignedOutHandler,
@@ -14,8 +15,8 @@ import { Memories } from "./ui/Memories";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { SignIn } from "./ui/SignIn";
 
-type Tab = "inbox" | "gallery" | "memories" | "activity" | "settings";
-const TABS: [Tab, string][] = [["inbox", "Inbox"], ["gallery", "Gallery"], ["memories", "Memories"], ["activity", "Activity"]];
+type Tab = "inbox" | "gallery" | "home" | "memories" | "activity" | "settings";
+const TABS: [Tab, string][] = [["inbox", "Inbox"], ["gallery", "Gallery"], ["home", "Home"], ["memories", "Memories"], ["activity", "Activity"]];
 
 function useReducedMotion(preference: "system" | "on" | "off") {
   const [system, setSystem] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
@@ -199,7 +200,8 @@ function World() {
             </button>
           ))}
         </nav>
-        {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
+        {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={(id) => (id.startsWith("h_") ? setTab("home") : setOpen(id))} onChanged={() => void refresh()} />}
+        {tab === "home" && <Home version={version} name={name} />}
         {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
         {tab === "memories" && <Memories version={version} />}
         {tab === "activity" && <Activity version={version} />}

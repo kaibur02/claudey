@@ -21,6 +21,7 @@
 | `paint` | A picture | `brief`, `title`, `subject` (closest built-in picture) |
 | `write` | A poem, story or ideas | `brief`, `title`, `kind` |
 | `build` | A game, tool, web page or 3D scene on his computer | `brief`, `title` |
+| `renovate` | Draws up a new look for his room, for you to approve | `brief`, `title` |
 | `go_to` | Walks somewhere | `station` (from the map) |
 | `rest` | Naps | none |
 | `cancel_requests` | Empties the waiting list | none |
@@ -45,6 +46,16 @@ which you open from his message or the Gallery.
 
 A downloaded page keeps its content policy, but a browser cannot sandbox a local file as strictly as the
 viewer does. It is code written by a model: treat it like any download.
+
+## Changing his room
+
+Ask for it ("put a cat bed by the window", "paint the walls sage green"). He plans it at his desk and the
+**Home** tab shows the idea with a picture. Nothing changes until you press *Use this*. Every arrangement
+is kept: switch back and forth, archive ones you want out of the way, or delete them. The original room is
+always there.
+
+He can move, add, remove and recolour things and invent small items from simple shapes. He cannot remove
+what he needs, block his own way, add rooms, or run code. See [extending-the-world.md](extending-the-world.md).
 
 ## What he does on his own
 

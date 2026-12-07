@@ -243,6 +243,29 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
     async def operation(operation_id: str):
         return world.operation(operation_id)
 
+    # --- his home ------------------------------------------------------------------------------------
+
+    @app.get("/v1/home", dependencies=[Depends(owner)])
+    async def home_arrangements():
+        return world.arrangements()
+
+    @app.post("/v1/home/{arrangement_id}/apply", dependencies=[Depends(owner)])
+    async def home_apply(arrangement_id: str):
+        world.apply_arrangement(arrangement_id)
+        poke()
+        return {"ok": True}
+
+    @app.post("/v1/home/{arrangement_id}/archive", dependencies=[Depends(owner)])
+    async def home_archive(arrangement_id: str, request: Request):
+        body = await body_of(request)
+        world.archive_arrangement(arrangement_id, bool(body.get("archived", True)) if isinstance(body, dict) else True)
+        return {"ok": True}
+
+    @app.delete("/v1/home/{arrangement_id}", dependencies=[Depends(owner)])
+    async def home_delete(arrangement_id: str):
+        world.delete_arrangement(arrangement_id)
+        return {"ok": True}
+
     # --- voice ---------------------------------------------------------------------------------------
 
     @app.post("/v1/voice", dependencies=[Depends(owner)])

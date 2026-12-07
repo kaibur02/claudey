@@ -205,6 +205,44 @@ const PROPS: Record<string, Builder> = {
   },
 };
 
+// A thing he invented: plain shapes only. Values are held in bounds again here, whatever was stored.
+PROPS.custom = (prop) => {
+  const clamp = (v: number, low: number, high: number) => (Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : low);
+  const shapes: Record<string, () => THREE.BufferGeometry> = {
+    box: () => new THREE.BoxGeometry(1, 1, 1),
+    cylinder: () => new THREE.CylinderGeometry(0.5, 0.5, 1, 24),
+    cone: () => new THREE.ConeGeometry(0.5, 1, 24),
+    sphere: () => new THREE.SphereGeometry(0.5, 20, 16),
+  };
+  return (prop.item?.parts ?? []).slice(0, 24).flatMap((part) => {
+    const make = shapes[part.shape];
+    if (!make) return [];
+    const color = /^#[0-9a-fA-F]{6}$/.test(part.color) ? part.color : "#cccccc";
+    const mesh = new THREE.Mesh(make(), mat(color, part.glow ? { emissive: new THREE.Color(color), emissiveIntensity: 0.7 } : {}));
+    mesh.scale.set(clamp(part.size[0], 0.02, 1.5), clamp(part.size[1], 0.02, 1.5), clamp(part.size[2], 0.02, 1.5));
+    mesh.position.set(clamp(part.at[0], -0.8, 0.8), clamp(part.at[1], 0, 2.4), clamp(part.at[2], -0.8, 0.8));
+    mesh.rotation.y = part.turn ?? 0;
+    mesh.castShadow = mesh.receiveShadow = true;
+    return [mesh];
+  });
+};
+
+// The colour of each kind that a new look may change.
+const MAIN_COLOR: Record<string, string> = {
+  rug: "#F3A98B", desk: "#C98A5E", easel: "#B9754F", cushion: "#9FB3F7", bookshelf: "#C98A5E", plant: "#E07F5C",
+  window: "#FFF8EF", picture: "#B9754F",
+};
+
+function recolor(parts: THREE.Object3D[], from: string, to: string) {
+  const old = new THREE.Color(from);
+  for (const part of parts) {
+    part.traverse((node) => {
+      const material = (node as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
+      if (material?.color && !material.map && material.color.equals(old)) material.color.set(to);
+    });
+  }
+}
+
 function buildArea(area: RoomMap["areas"][number]): THREE.Object3D[] {
   const [x0, z0, x1, z1] = area.rect;
   const w = x1 - x0, d = z1 - z0, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2;
@@ -213,17 +251,17 @@ function buildArea(area: RoomMap["areas"][number]): THREE.Object3D[] {
     const planks = floorTexture();
     planks.wrapS = planks.wrapT = THREE.RepeatWrapping;
     planks.repeat.set(w / 8, d / 6);
-    surface = mat("#ffffff", { map: planks });
-  }
+    surface = mat(area.floorColor ?? "#ffffff", { map: planks });
+  } else if (area.floorColor) surface = mat(area.floorColor);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, d), surface);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(cx, 0, cz);
   floor.receiveShadow = true;
   const parts: THREE.Object3D[] = [floor, box(w + 0.2, 0.12, d + 0.2, area.ground === "planks" ? "#B98760" : "#7FAE70", cx, -0.065, cz)];
   const walls = area.walls ?? [];
-  if (walls.includes("back")) parts.push(box(w + 0.2, 2.6, 0.12, "#F6E3D0", cx, 1.3, z0 - 0.06), box(w, 0.14, 0.03, "#E5B996", cx, 0.07, z0 + 0.015));
-  if (walls.includes("left")) parts.push(box(0.12, 2.6, d + 0.2, "#EFD6C1", x0 - 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x0 + 0.015, 0.07, cz));
-  if (walls.includes("right")) parts.push(box(0.12, 2.6, d + 0.2, "#EFD6C1", x1 + 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x1 - 0.015, 0.07, cz));
+  if (walls.includes("back")) parts.push(box(w + 0.2, 2.6, 0.12, area.wallColor ?? "#F6E3D0", cx, 1.3, z0 - 0.06), box(w, 0.14, 0.03, "#E5B996", cx, 0.07, z0 + 0.015));
+  if (walls.includes("left")) parts.push(box(0.12, 2.6, d + 0.2, area.wallColor ?? "#EFD6C1", x0 - 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x0 + 0.015, 0.07, cz));
+  if (walls.includes("right")) parts.push(box(0.12, 2.6, d + 0.2, area.wallColor ?? "#EFD6C1", x1 + 0.06, 1.3, cz), box(0.03, 0.14, d, "#E5B996", x1 - 0.015, 0.07, cz));
   return parts;
 }
 
@@ -241,7 +279,10 @@ export function buildRoom(map: RoomMap): Room {
     const build = PROPS[prop.kind];
     if (!build) { console.warn(`the viewer has no prop called ${prop.kind}`); continue; }
     const holder = new THREE.Group();
-    holder.add(...build(prop, screens));
+    const parts = build(prop, screens);
+    if (prop.color && MAIN_COLOR[prop.kind]) recolor(parts, MAIN_COLOR[prop.kind], prop.color);
+    holder.add(...parts);
+    if (prop.kind === "rug" || prop.kind === "cushion") holder.scale.setScalar(prop.size ?? 1);
     holder.position.set(prop.at[0], 0, prop.at[1]);
     holder.rotation.y = prop.turn ?? 0;
     group.add(holder);

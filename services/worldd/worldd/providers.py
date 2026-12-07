@@ -71,13 +71,40 @@ BUILD_SCHEMA = {"type": "object", "properties": {"html": {"type": "string"}}, "r
                 "additionalProperties": False}
 
 
+RENOVATE_SYSTEM = ("You are an interior designer for the little room of a gentle robot pet called Claudey. Answer only "
+                   "with the requested JSON. Do not use tools, read files or browse.")
+
+
+def _maybe(kind: str, **extra) -> dict:
+    return {"type": [kind, "null"], **extra}
+
+
+def _object(**properties) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+_NUMBERS = {"type": "array", "items": {"type": "number"}}
+_PART = _object(shape={"type": "string", "enum": ["box", "cylinder", "sphere", "cone"]}, size=_NUMBERS, at=_NUMBERS,
+                color={"type": "string"}, turn=_maybe("number"), glow=_maybe("boolean"))
+_ITEM = _object(name={"type": "string"}, mount={"type": "string", "enum": ["floor", "wall"]},
+                parts={"type": "array", "items": _PART})
+_OP = _object(op={"type": "string", "enum": ["move", "remove", "recolor", "add", "new_item", "room"]},
+              id=_maybe("string"), kind=_maybe("string"), at={"anyOf": [_NUMBERS, {"type": "null"}]}, turn=_maybe("number"),
+              size=_maybe("number"), color=_maybe("string"), item={"anyOf": [_ITEM, {"type": "null"}]},
+              wall=_maybe("string"), floor=_maybe("string"))
+RENOVATE_SCHEMA = _object(name={"type": "string"}, ops={"type": "array", "items": _OP})
+
+
 def system_for(request: dict) -> str:
-    return BUILD_SYSTEM if request["context"]["tool"] == "build" else SYSTEM
+    tool = request["context"]["tool"]
+    return BUILD_SYSTEM if tool == "build" else RENOVATE_SYSTEM if tool == "renovate" else SYSTEM
 
 
 def schema_for(request: dict) -> dict:
     if request["context"]["tool"] == "build":
         return BUILD_SCHEMA
+    if request["context"]["tool"] == "renovate":
+        return RENOVATE_SCHEMA
     return PAINT_SCHEMA if request["context"]["tool"] == "paint" else WRITE_SCHEMA
 
 
@@ -86,6 +113,21 @@ def prompt_for(request: dict) -> str:
     conversation, memories or files."""
     c = request["context"]
     asked = (f"Your owner asked for this: \"{c['request']}\". Make what they asked for.\n" if c.get("request") else "")
+    if c["tool"] == "renovate":
+        return asked + (
+            f"The room now, in metres (x right, z toward the viewer): {json.dumps(c['layout'], separators=(',', ':'))}\n"
+            "Answer with a short \"name\" for the new look and up to 16 \"ops\", changing only what the request needs. "
+            "Use null for fields an op does not use. Colours are #RRGGBB.\n"
+            "- move: id, at [x,z], turn (radians, 0 faces the viewer). Wall pieces slide along their wall.\n"
+            "- remove: id (never a mustKeep piece).  recolor: id, color.\n"
+            "- add: kind rug or plant, at, size 0.5 to 1.2, color.\n"
+            "- room: wall and/or floor colour.\n"
+            "- new_item: invent something. at [x,z], and item {name, mount floor or wall, parts}. Up to 24 parts, each "
+            "shape box, cylinder, sphere or cone, size [width,height,depth], at [x,y,z] = the part's centre measured from "
+            "the item's own spot on the floor (y up), color, turn, glow. Make it charming and recognisable, with no part "
+            "floating. Put the main colour on the first part.\n"
+            "Keep solid things apart, off the places where he stands, and inside the floor. Things taller than 1 m "
+            "must have z of 1.3 or less. Wall items go at z = minZ (back) or x = minX (left).")
     if c["tool"] == "build":
         return asked + (
             f"Title: \"{c['title']}\". Put one complete HTML document in \"html\", with all CSS and JavaScript inline.\n"
@@ -122,6 +164,10 @@ def _colour(value: str) -> str:
 
 def actions_from(request: dict, answer: dict) -> list[dict]:
     """Turn the model's answer into typed actions. Sizes are clamped here; Tools validates the rest."""
+    if request["context"]["tool"] == "renovate":
+        if not isinstance(answer.get("ops"), list):
+            raise ValueError("no plan")
+        return [{"type": "home.propose", "args": {"name": str(answer.get("name", ""))[:80], "ops": answer["ops"][:16]}}]
     if request["context"]["tool"] == "build":
         title = request["context"]["title"][:80]
         return [{"type": "computer.new", "args": {"title": title, "html": webapp.tidy(answer["html"])}}]

@@ -1,6 +1,6 @@
 # Acceptance report: local MVP and optional providers
 
-Version 0.6.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
+Version 0.7.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
 Python 3.14, Chromium 158, Playwright Firefox.
 
 Run everything with `ops/check.sh`. Tests are named by story ID.
@@ -43,7 +43,7 @@ the clock.
 ## Not yet verified
 
 - 24-hour soak: running from 7 December with browser visits, backups and one kill (`ops/soak.py`; results in
-  `~/.local/share/claudey-soak/run9/summary.json`). It does not cover an upgrade.
+  `~/.local/share/claudey-soak/run10/summary.json`). It does not cover an upgrade.
 - Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.

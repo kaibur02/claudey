@@ -7,6 +7,7 @@ paused, so powered-off, suspended and paused time produce no ticks.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import random
 import secrets
@@ -15,7 +16,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import art, characters, chat, commands, dialogue, room, writing
+from . import art, characters, chat, commands, decor, dialogue, room, writing
 from .actions import Tools
 from .artifacts import Blobs
 from .broker import LOCAL, Adapter, Broker, default_adapters
@@ -36,10 +37,13 @@ MAX_STEP_ATTEMPTS = 3
 EVENT_RETENTION = 20_000
 WISH_WEIGHT = 0.6  # evidence weight dialogue gives an open request
 GRANTED_WEIGHT = 0.15
+log = logging.getLogger("claudey")
 BUILD_TIMEOUT_MS = 240_000  # writing code takes longer than painting
-MADE = ("paint", "write", "build")  # commands that put something on his list
+MADE = ("paint", "write", "build", "renovate")  # commands that put something on his list
 DELEGATED = {"paint": ("paint.add_strokes", "paint.add_shapes", "paint.add_layer"),
-             "notebook": ("notebook.write",), "build": ("computer.new",)}
+             "notebook": ("notebook.write",), "build": ("computer.new",), "renovate": ("home.propose",)}
+HELPER_ONLY = ("build", "renovate")
+MAX_IDEAS = 3  # arrangements waiting for the owner at once
 MAX_QUEUED = 5  # things the owner has asked for and he has not started
 
 EXPRESSION_BY_ACTIVITY = {"idle": "content", "walk": "content", "sit": "thoughtful", "work": "thoughtful",
@@ -54,7 +58,8 @@ class World:
         self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.clock = clock or Clock()
         self.store = Store(self.home / "world.db", self.clock)
-        self.map_doc = map_doc or room.document()
+        self.home_doc = map_doc or room.document()  # the original room, as shipped
+        self.map_doc = self.home_doc
         if not self.store.meta("epoch"):
             self._create(seed, name)
         self.blobs = Blobs(self.home / "files")
@@ -70,7 +75,7 @@ class World:
         self._accumulator = 0.0
         self.broker.reconcile()
         self._clear_gesture()
-        self.map = self._map_for(self._character(self.settings.doc.display.character))
+        self._load_arrangement()
         self._rehome()
 
     # --- the map and the character that walks it -------------------------------------------------------
@@ -81,6 +86,121 @@ class World:
 
     def _map_for(self, character: str) -> room.Map:
         return room.Map(self.map_doc, characters.packs()[character]["navRadius"])
+
+    # --- arrangements of his home -------------------------------------------------------------------
+
+    def _radius(self) -> float:
+        return characters.packs()[self._character(self.settings.doc.display.character)]["navRadius"]
+
+    def _original(self) -> dict:
+        return decor.with_ids(self.home_doc)
+
+    def _load_arrangement(self) -> None:
+        """Use the chosen arrangement. If it no longer works, fall back to the original: he must always start."""
+        chosen = self.store.meta("arrangement") or "original"
+        row = self.store.one("SELECT doc FROM arrangements WHERE id=?", (chosen,))
+        try:
+            self.map_doc = json.loads(row["doc"]) if row else self._original()
+            self.map = room.Map(self.map_doc, self._radius())
+        except (ValueError, KeyError, TypeError) as error:
+            log.warning("arrangement %s cannot be used (%s); using the original room", chosen, error)
+            with self.store.write() as tx:
+                tx.execute("UPDATE arrangements SET broken=1 WHERE id=?", (chosen,))
+                tx.execute("UPDATE meta SET value='original' WHERE key='arrangement'")
+            self.map_doc = self._original()
+            self.map = room.Map(self.map_doc, self._radius())
+
+    def arrangements(self) -> dict:
+        current = self.store.meta("arrangement") or "original"
+
+        def entry(id_, title, doc, changes, status, broken, created):
+            return {"id": id_, "title": title, "changes": changes, "status": status, "broken": bool(broken),
+                    "createdAt": created, "current": id_ == current,
+                    "room": {"version": f"{id_}", "areas": doc.get("areas", []), "props": doc.get("props", [])}}
+
+        def stored(row):
+            try:
+                doc, broken = json.loads(row["doc"]), row["broken"]
+            except ValueError:  # damaged on disk: still listed, so it can be deleted
+                doc, broken = {}, 1
+            return entry(row["id"], row["title"], doc, json.loads(row["changes"]), row["status"], broken, row["created_at"])
+
+        listed = [stored(r) for r in self.store.all("SELECT * FROM arrangements ORDER BY rowid DESC")]
+        return {"arrangements": listed + [entry("original", "Original room", self._original(), [], "saved", 0, None)]}
+
+    def _arrangement(self, tx, arrangement_id: str):
+        row = tx.one("SELECT * FROM arrangements WHERE id=?", (arrangement_id,))
+        if not row:
+            raise WorldError("not_found", "No such arrangement", 404)
+        return row
+
+    def apply_arrangement(self, arrangement_id: str) -> None:
+        """The owner's choice only: nothing he or a model does reaches this."""
+        with self.store.write() as tx:
+            row = None if arrangement_id == "original" else self._arrangement(tx, arrangement_id)
+            try:
+                doc = json.loads(row["doc"]) if row else self._original()
+                if row:
+                    decor.check(doc, self._radius())
+                new_map = room.Map(doc, self._radius())
+            except (ValueError, KeyError, TypeError) as error:
+                raise WorldError("does_not_fit", f"That arrangement no longer fits: {error}", 409) from None
+            tx.execute("UPDATE arrangements SET status='saved', applied_at=? WHERE id=?", (self.clock.iso(), arrangement_id))
+            tx.execute("INSERT INTO meta VALUES('arrangement',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                       (arrangement_id,))
+            tx.audit("home.applied", {"id": arrangement_id})
+            tx.emit("home.changed", {"id": arrangement_id})
+            self.map_doc, self.map = doc, new_map
+            self._rehome()
+            if self.state["projectId"]:  # carry on with what he was making, at its new place
+                self._resume_project()
+            self.persist()
+
+    def archive_arrangement(self, arrangement_id: str, archived: bool) -> None:
+        with self.store.write() as tx:
+            self._arrangement(tx, arrangement_id)
+            if archived and arrangement_id == (self.store.meta("arrangement") or "original"):
+                raise WorldError("in_use", "That is the room he is in now", 409)
+            tx.execute("UPDATE arrangements SET status=? WHERE id=?", ("archived" if archived else "saved", arrangement_id))
+            tx.emit("home.changed", {"id": arrangement_id})
+
+    def delete_arrangement(self, arrangement_id: str) -> None:
+        with self.store.write() as tx:
+            self._arrangement(tx, arrangement_id)  # the original has no row, so it cannot be deleted
+            if arrangement_id == (self.store.meta("arrangement") or "original"):
+                raise WorldError("in_use", "That is the room he is in now", 409)
+            tx.execute("DELETE FROM arrangements WHERE id=?", (arrangement_id,))
+            tx.audit("home.deleted", {"id": arrangement_id})
+            tx.emit("home.changed", {"id": arrangement_id})
+
+    def _ideas_waiting(self) -> int:
+        return self.store.one("SELECT COUNT(*) AS n FROM arrangements WHERE status='proposed'")["n"]
+
+    def _propose_arrangement(self, job: dict, project: dict, plan: dict) -> None:
+        """Turn a model's operations into a room waiting for approval. The current room does not change."""
+        try:
+            doc, changes, skipped = decor.propose(self.map_doc, plan.get("ops"), self._radius())
+        except decor.Problem:
+            raise WorldError("does_not_fit", "Nothing in the plan would fit safely") from None
+        guard = self.broker.guard(job)
+        arrangement_id = new_id("h")
+        title = decor.safe_title(plan.get("name"), project["title"])
+        with self.store.write() as tx:
+            guard(tx)
+            tx.execute("INSERT INTO arrangements VALUES(?,?,?,?,'proposed',0,?,NULL)",
+                       (arrangement_id, title, room.dumps(doc), dumps(changes), self.clock.iso()))
+            tx.execute("UPDATE projects SET status='done', cursor=?, updated_at=? WHERE id=?",
+                       (project["steps"], self.clock.iso(), project["id"]))
+            tx.execute("UPDATE requests SET status='done', updated_at=? WHERE project_id=?", (self.clock.iso(), project["id"]))
+            body = f"I've drawn up “{title}”: {', '.join(changes[:6])}."
+            if skipped:
+                body += " I left out some of it, because " + skipped[0] + "."
+            self._insert_message(tx, "creature", body + " Nothing changes until you say so.", [arrangement_id], None, None,
+                                 "delivered")
+            self.state["projectId"] = None
+            tx.emit("home.changed", {"id": arrangement_id})
+            tx.emit("request.changed", {})
+        self._finish_pose()
 
     def _rehome(self) -> None:
         """After the map or the character changes, keep him where he is if that still makes sense."""
@@ -364,7 +484,7 @@ class World:
             c["activity"], c["expression"] = intent, "thoughtful"
             s["nextStepAt"] = now + 3000
             project = self.project()
-            doing_now = "painting" if intent == "work" else "building" if project and project["tool"] == "build" else "writing"
+            doing_now = {"paint": "painting", "build": "building", "renovate": "planning"}.get(project["tool"], "writing") if project else ""
             self._status(f"{doing_now} “{project['title']}”" if project else "working")
         elif intent == "rest":
             c["activity"], c["expression"] = "rest", "sleepy"
@@ -434,19 +554,20 @@ class World:
 
     def open_requests(self) -> list[dict]:
         rows = self.store.all("SELECT * FROM requests WHERE status IN ('queued','started') ORDER BY rowid")
-        held = any(r["tool"] == "build" and r["status"] == "queued" for r in rows) and self.broker.waiting_reason()
+        held = any(r["tool"] in HELPER_ONLY and r["status"] == "queued" for r in rows) and self.broker.waiting_reason()
         return [{"id": r["id"], "tool": r["tool"], "label": r["title"] or r["brief"],
-                 "status": "waiting" if held and r["tool"] == "build" and r["status"] == "queued" else r["status"]}
+                 "status": "waiting" if held and r["tool"] in HELPER_ONLY and r["status"] == "queued" else r["status"]}
                 for r in rows]
 
     def _request_for(self, project_id: str):
         return self.store.one("SELECT * FROM requests WHERE project_id=?", (project_id,))
 
     def _queue(self, tx, call: commands.Call, message_id: str) -> None:
-        tool = {"paint": "paint", "write": "notebook", "build": "build"}[call.name]
-        subject = call.args.subject if call.name == "paint" else call.args.kind if call.name == "write" else "app"
+        tool = {"paint": "paint", "write": "notebook", "build": "build", "renovate": "renovate"}[call.name]
+        subject = (call.args.subject if call.name == "paint" else call.args.kind if call.name == "write"
+                   else "app" if call.name == "build" else "home")
         waiting = tx.one("SELECT * FROM requests WHERE tool=? AND status IN ('queued','started') ORDER BY rowid DESC", (tool,))
-        vague = call.name != "build" and not commands.describes_something(call)
+        vague = call.name in ("paint", "write") and not commands.describes_something(call)
         now = self.clock.iso()
         if waiting and (vague or waiting["status"] == "queued"):
             if not vague:  # they changed their mind before he started: keep the newer wish
@@ -467,8 +588,10 @@ class World:
         for call in calls:
             if call.name == "go_to" and call.args.station not in self.map.stations:
                 return [], "there is no such place in my room"
-        # Painting and writing have a local fallback; building has none, so refuse rather than promise.
-        if any(c.name == "build" for c in calls):
+        # Painting and writing have a local fallback; these have none, so refuse rather than promise.
+        if any(c.name == "renovate" for c in calls) and self._ideas_waiting() >= MAX_IDEAS:
+            return [], "I already have some room ideas waiting for you in the Home tab. Look at those first"
+        if any(c.name in HELPER_ONLY for c in calls):
             state = self.broker.creative_state()
             if state["route"] == LOCAL or state["blocked"]:
                 why = ("my building helper's limits are set to zero in Settings" if state["blocked"] == "limits_zero"
@@ -499,7 +622,7 @@ class World:
             return False
         rows = self.store.all("SELECT * FROM requests WHERE status='queued' ORDER BY rowid")
         # Building waits for the allowance; other things on the list do not wait behind it.
-        row = next((r for r in rows if r["tool"] != "build" or not self.broker.waiting_reason()), None)
+        row = next((r for r in rows if r["tool"] not in HELPER_ONLY or not self.broker.waiting_reason()), None)
         if not row:
             return False
         self.state["decision"] += 1
@@ -521,6 +644,8 @@ class World:
             named, steps, choices = art.plan(rng, subject, preferences)
         elif tool == "build":  # one step, and only a helper can do it
             named, steps, choices = "A little something", [{"label": "writing the code", "type": "computer.new", "args": {}}], {}
+        elif tool == "renovate":
+            named, steps, choices = "A new look", [{"label": "sketching ideas", "type": "home.propose", "args": {}}], {}
         else:
             named, steps, choices = writing.plan(rng, subject, self._writing_context())
         title = title or named
@@ -555,13 +680,14 @@ class World:
         if not project or project["status"] != "active":
             self.state["projectId"] = None
             return
-        intent, verb = {"paint": ("work", "paint"), "notebook": ("sit", "write"), "build": ("sit", "code")}[project["tool"]]
+        intent, verb = {"paint": ("work", "paint"), "notebook": ("sit", "write"), "build": ("sit", "code"),
+                        "renovate": ("sit", "code")}[project["tool"]]
         station = self.map.offering(verb)
         c = self.state["creature"]
         if c["station"] == station and not c["path"]:
             self._arrive_at_work(intent)
         else:
-            doing_verb = "build" if verb == "code" else verb
+            doing_verb = {"build": "build", "renovate": "plan"}.get(project["tool"], verb)
             self._go(station, intent, f"off to the {self.map.stations[station]['label']} to {doing_verb} “{project['title']}”")
 
     def _arrive_at_work(self, intent: str) -> None:
@@ -583,7 +709,7 @@ class World:
             self._complete(project)
             return
         adapter, fallback = self.broker.resolve("creative_design")
-        if project["tool"] == "build":
+        if project["tool"] in HELPER_ONLY:
             self._build_step(project, adapter, fallback)
             return
         # One delegated job per project at most: it finishes the piece, or local rules carry on.
@@ -605,7 +731,7 @@ class World:
     def _end_build(self, project: dict, why: str, *, again: bool) -> None:
         """No page came of it. Either put it back on the list or tell the owner plainly."""
         said = {"malformed_output": "what came back wasn't a working page", "timeout": "it took too long",
-                "quota_exhausted": "my helper has used up its allowance", "auth_expired": "my helper needs signing in again"
+                "quota_exhausted": "my helper has used up its allowance", "does_not_fit": "nothing in the plan would fit safely", "auth_expired": "my helper needs signing in again"
                 }.get(why.split(":")[0], why.replace("_", " "))
         with self.store.write() as tx:
             tx.execute("UPDATE projects SET status='deferred', updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
@@ -613,7 +739,8 @@ class World:
                 tx.execute("UPDATE requests SET status='queued', project_id=NULL WHERE project_id=?", (project["id"],))
             else:
                 tx.execute("UPDATE requests SET status='cancelled' WHERE project_id=?", (project["id"],))
-                self._insert_message(tx, "creature", f"I couldn't finish building “{project['title']}”: {said}. "
+                doing_what = "planning" if project["tool"] == "renovate" else "building"
+                self._insert_message(tx, "creature", f"I couldn't finish {doing_what} “{project['title']}”: {said}. "
                                      "Ask me again and I'll have another go.", [], None, None, "delivered")
             self.state["projectId"] = None
             tx.emit("request.changed", {})
@@ -695,6 +822,8 @@ class World:
                            palette=list(dict.fromkeys(colours))[:6])
         elif project["tool"] == "notebook":
             context["kind"] = writing.KINDS.get(project["subject"], "a short piece")
+        if project["tool"] == "renovate":
+            context["layout"] = decor.describe(self.map_doc)
         asked = self._request_for(project["id"])
         if asked:
             context["request"] = asked["brief"]
@@ -708,9 +837,9 @@ class World:
             job = self.broker.admit(adapter, "creative_design", project_id=project["id"],
                                     target_id=project["artifactId"],
                                     expected_revision=self._artifact_revision(project["artifactId"]),
-                                    up_to_ms=BUILD_TIMEOUT_MS if project["tool"] == "build" else None)
+                                    up_to_ms=BUILD_TIMEOUT_MS if project["tool"] in HELPER_ONLY else None)
         except WorldError as exc:
-            if project["tool"] == "build":
+            if project["tool"] in HELPER_ONLY:
                 self._end_build(project, exc.code, again=exc.code.startswith("cap_"))
             else:
                 self._local_step(project, exc.code)
@@ -719,7 +848,7 @@ class World:
         context = self._context_for(project)
         with self.store.write() as tx:
             tx.audit("job.context", {"jobId": job["jobId"], "route": adapter.id,
-                                     "categories": sorted("owner_request" if k == "request" else k for k in context),
+                                     "categories": sorted({"request": "owner_request", "layout": "room_layout"}.get(k, k) for k in context),
                                      "bytes": len(dumps(context).encode())})
         self.broker.start(job, {"schemaVersion": 1, "role": "creative_design", "projectId": project["id"],
                                 "deadlineMs": job["deadlineMs"], "allowedActions": allowed,
@@ -771,6 +900,12 @@ class World:
         proposed = result.get("actions")
         if not isinstance(proposed, list) or not 1 <= len(proposed) <= 4:
             raise WorldError("malformed_output", "Adapter proposed no usable actions")
+        if project["tool"] == "renovate":
+            plan = proposed[0].get("args") if isinstance(proposed[0], dict) and proposed[0].get("type") == "home.propose" else None
+            if not isinstance(plan, dict):
+                raise WorldError("malformed_output", "Adapter proposed no plan")
+            self._propose_arrangement(job, project, plan)
+            return
         allowed = set(DELEGATED[project["tool"]])
         guard = self.broker.guard(job)
         with self.store.write():
@@ -983,11 +1118,11 @@ class World:
                 calls = commands.read_locally(row["body"])
             moves, refused = self._accept(tx, calls, row["id"])
             made = next((c for c in calls if c.name in MADE), None)
-            held = made is not None and made.name == "build" and not refused and self.broker.waiting_reason()
+            held = made is not None and made.name in HELPER_ONLY and not refused and self.broker.waiting_reason()
             if made:  # learn only the wish that was understood, not whatever other words suggest
-                wanted = {"paint": lambda: made.args.subject, "write": lambda: made.args.kind, "build": lambda: None}[made.name]()
+                wanted = made.args.subject if made.name == "paint" else made.args.kind if made.name == "write" else None
                 for key in dialogue.feedback(row["body"])[2]:
-                    if made.name == "build" or (key.startswith("subject:") and key != f"subject:{wanted}"):
+                    if made.name in HELPER_ONLY or (key.startswith("subject:") and key != f"subject:{wanted}"):
                         deltas.pop(key, None)
             if not made and intent == "wish":
                 # The word rules heard a wish but could not tell what: say so, and learn nothing from a guess.
@@ -999,10 +1134,10 @@ class World:
                 remote, text, expression = None, f"I can't do that one: {refused}.", "thoughtful"
             elif held:
                 remote, expression = None, "thoughtful"
-                text = ("It's on my list! My building helper has used its allowance for now, so I'll start "
+                text = ("It's on my list! My helper has used its allowance for now, so I'll start "
                         "when there's room.")
             elif made and not remote:
-                what = made.args.title or {"paint": "a picture", "write": "some writing", "build": "something new"}[made.name]
+                what = made.args.title or {"paint": "a picture", "write": "some writing", "build": "something new", "renovate": "a new look"}[made.name]
                 when = "after this one" if self.state["projectId"] else "right now"
                 text, expression = f"Ooh, {what}! I'll make it {when}.", "excited"
             elif not remote and any(c.name == "cancel_requests" for c in calls):

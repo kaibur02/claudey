@@ -76,3 +76,18 @@ ops/install.sh                           # build and replace the installed relea
 Then reload the page. When the map changes, a saved world keeps him where he is if that spot still
 exists; otherwise he returns to the spawn point. Projects in progress resume at the new station.
 The installer rejects an invalid map before replacing the working release.
+
+## Arrangements he proposes
+
+`services/worldd/worldd/decor.py` is the safety boundary. A model returns a list of operations (`move`,
+`remove`, `recolor`, `add`, `new_item`, `room`); each is applied to a copy of the current room and kept
+only if every rule still holds: essentials present, everything inside the floor, solid things apart, tall
+things away from the front, wall pieces on a wall, and every place he uses still reachable.
+
+- An arrangement is a complete map document stored in the database. The shipped map is "Original room".
+- Only `POST /v1/home/{id}/apply`, which needs the owner's sign-in, changes the room.
+- If a stored arrangement stops working (after an update, say), he starts in the original and it is marked.
+- To add a kind of furniture: add its builder to `PROPS` in `room.ts`, its size to `KINDS` in `decor.py`,
+  and its main colour to `MAIN_COLOR`. Add it to `ADDABLE` if he may put in more of them.
+
+Walking needs no hand-placed hubs for new layouts: points around each solid are generated.

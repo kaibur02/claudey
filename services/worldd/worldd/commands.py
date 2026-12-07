@@ -52,6 +52,11 @@ class Build(_Args):
     title: str | None = Field(None, max_length=60)
 
 
+class Renovate(_Args):
+    brief: str = Field(min_length=1, max_length=400)
+    title: str | None = Field(None, max_length=60)
+
+
 class GoTo(_Args):
     station: str = Field(min_length=1, max_length=40)
 
@@ -75,6 +80,9 @@ COMMANDS = {c.name: c for c in (
             '{"brief": "a poem about rain", "title": "Rain Song", "kind": "poem"}'),
     Command("build", Build, "they ask you to build something on your computer: a game, tool, web page or 3D scene",
             '{"brief": "a cosy little office in 3D that can be turned around, with a desk and a lamp", "title": "Cosy Office"}'),
+    Command("renovate", Renovate, "they ask you to change your own room: furniture, decorations or colours "
+            "(you only draw up a plan, which they approve first)",
+            '{"brief": "add a cat bed by the window and make the walls sage green", "title": "Cat Corner"}'),
     Command("go_to", GoTo, "they ask you to go somewhere in your room", '{"station": "window"}'),
     Command("rest", Nothing, "they ask you to sleep or rest", "{}"),
     Command("cancel_requests", Nothing, "they say to drop what they asked for earlier", "{}"),
@@ -158,6 +166,10 @@ PAINT_WORDS = r"\b(paint(ing|ings)?|draw(ing|ings)?|picture|sketch|artwork|see (
 WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write)\b"
 
 
+FURNITURE = r"(rug|plants?|cushion|easel|desk|bookshelf|furniture|cat bed|fish tank|lamp|sofa|couch|chair|table|shelf)"
+RENOVATE = (r"\b(redecorate|renovate|rearrange|refurnish|makeover)\b"
+            rf"|\b(add|put|move|remove|get rid of)\b[^.?!]*\b({FURNITURE}|(your|the) (room|home|house))\b"
+            r"|\b(paint|change|make)\b[^.?!]*\b(your|the) (walls?|floor|room)\b")
 BUILD_WORDS = (r"\b(games?|apps?|web ?(app|page|site)s?|website|tool|three\.?js|3d|calculator|timer|simulator|"
                r"on your computer)\b")
 
@@ -191,7 +203,12 @@ def read_locally(body: str) -> list[Call]:
         return [Call("cancel_requests", Nothing())]
     if re.search(r"\b(go to sleep|take a nap|have a (nap|rest)|go rest)\b", low):
         return [Call("rest", Nothing())]
-    if re.search(r"\b(don'?t|do not|stop|no more)\b", low) or not re.search(ASKING, low):
+    negative = re.search(r"\b(don'?t|do not|stop|no more)\b", low)
+    imperative = re.search(r"^\s*(add|put|move|remove|rearrange|redecorate|renovate)\b", low)
+    if (not negative and re.search(RENOVATE, low) and (imperative or re.search(ASKING, low))
+            and not re.search(BUILD_WORDS, low) and not re.search(r"\bmove (over )?to\b", low)):
+        return [Call("renovate", Renovate(brief=body.strip()))]
+    if negative or not re.search(ASKING, low):
         return []
     if re.search(BUILD_WORDS, low) and re.search(r"\b(make|build|create|code)\b", low):
         relevant = rf"{ASKING}|{BUILD_WORDS}"

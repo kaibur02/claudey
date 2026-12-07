@@ -43,6 +43,10 @@ class Map:
         except (KeyError, TypeError, ValueError) as error:
             raise MapError(f"malformed map: {error!r}") from error
         self.version = hashlib.sha256(json.dumps([doc, radius], sort_keys=True).encode()).hexdigest()[:12]
+        # Ways round each piece of furniture, so a rearranged room needs no hand-placed hubs.
+        around = [(x + (r + 0.12) * math.cos(a), z + (r + 0.12) * math.sin(a))
+                  for x, z, r in self.obstacles for a in (i * math.pi / 4 for i in range(8))]
+        self.hubs += [point for point in around if self.standable(point)]
         self.validate()
 
     # --- geometry ---------------------------------------------------------------------------------
@@ -120,10 +124,18 @@ class Map:
             if not self.standable(self.stand(name)):
                 problems.append(f"station {name!r} stands outside the floor or inside a solid prop")
         if not problems:
-            for start in self.stations:
-                for goal in self.stations:
-                    if start != goal and self.path(self.stand(start), goal) is None:
-                        problems.append(f"no way from {start!r} to {goal!r} (add a hub or portal)")
+            # Sight lines work both ways, so if everything connects to the spawn point it all connects.
+            nodes = [self.stand(self.spawn), *self.hubs, *(at for at, _ in self.portals),
+                     *(self.stand(name) for name in self.stations)]
+            reached, frontier = {nodes[0]}, [nodes[0]]
+            while frontier:
+                here = frontier.pop()
+                for point in nodes:
+                    if point not in reached and self._clear(here, point):
+                        reached.add(point)
+                        frontier.append(point)
+            problems += [f"no way from {self.spawn!r} to {name!r} (add a hub or portal)"
+                         for name in self.stations if self.stand(name) not in reached]
         if problems:
             raise MapError("; ".join(problems))
 
@@ -132,6 +144,10 @@ class Map:
         return {"id": self.id, "version": self.version, "areas": self.doc["areas"], "props": self.doc["props"],
                 "stations": {k: {"label": s["label"], "stand": s["stand"], "facing": s["facing"]}
                              for k, s in self.stations.items()}}
+
+
+def dumps(doc: dict) -> str:
+    return json.dumps(doc, separators=(",", ":"), sort_keys=True)
 
 
 def document(map_id: str = "home") -> dict:

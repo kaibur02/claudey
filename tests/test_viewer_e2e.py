@@ -261,8 +261,8 @@ def test_accessibility_of_every_screen(browser, daemon):
     page.get_by_role("button", name="Send").click()
     sync_api.expect(page.locator(".bubble.creature").first).to_be_visible(timeout=20_000)
     problems["inbox"] = violations(page)
-    for tab in ("Gallery", "Memories", "Activity"):
-        page.get_by_role("button", name=tab).click()
+    for tab in ("Gallery", "Home", "Memories", "Activity"):
+        page.get_by_role("button", name=tab, exact=True).click()
         page.wait_for_timeout(700)
         problems[tab.lower()] = violations(page)
     page.get_by_role("button", name="Settings").click()
@@ -353,5 +353,52 @@ def test_talking_fills_the_box_and_replies_chatter(browser, tmp_path):
         finally:
             talker.close()
     finally:
+        daemon.process.terminate()
+        daemon.process.wait(timeout=10)
+
+
+def seeded_home(tmp_path):
+    from worldd import decor, room
+    from worldd.world import World
+
+    first = Daemon(tmp_path)
+    first.process.terminate()
+    first.process.wait(timeout=10)
+    world = World(tmp_path)
+    doc, changes, _ = decor.propose(world.map_doc, [
+        {"op": "room", "wall": "#B9D3BC", "floor": "#E7C9A9"}, {"op": "recolor", "id": "rug-1", "color": "#6C8CD5"},
+        {"op": "new_item", "at": [0.3, 1.9], "item": {"name": "Cat bed", "parts": [
+            {"shape": "cylinder", "size": [0.55, 0.14, 0.55], "at": [0, 0.07, 0], "color": "#E48BA0"},
+            {"shape": "sphere", "size": [0.34, 0.22, 0.28], "at": [0, 0.2, 0], "color": "#FFB45E"}]}}], 0.3)
+    with world.store.write() as tx:
+        tx.execute("INSERT INTO arrangements VALUES('h_e2e','Cat Corner',?,?,'proposed',0,?,NULL)",
+                   (room.dumps(doc), json.dumps(changes), world.clock.iso()))
+    world.close()
+    return Daemon(tmp_path)
+
+
+def test_a_room_idea_is_previewed_applied_and_reverted(browser, tmp_path):
+    daemon = seeded_home(tmp_path)
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    try:
+        page = context.new_page()
+        problems = []
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        sign_in(page, daemon)
+        page.get_by_role("button", name="Home", exact=True).click()
+        sync_api.expect(page.locator(".rooms figure img")).to_have_count(2, timeout=30_000)
+        page.screenshot(path=os.environ.get("CLAUDEY_SHOT", str(tmp_path / "home.png")))
+        idea = page.locator(".rooms figure", has_text="Cat Corner")
+        idea.get_by_role("button", name="Use this").click()
+        sync_api.expect(idea.locator(".tag", has_text="In use")).to_be_visible(timeout=15_000)
+        page.locator(".rooms figure", has_text="Original room").get_by_role("button", name="Use this").click()
+        sync_api.expect(idea.get_by_role("button", name="Archive")).to_be_visible(timeout=15_000)
+        idea.get_by_role("button", name="Archive").click()
+        sync_api.expect(page.locator(".rooms figure", has_text="Cat Corner")).to_have_count(0)
+        page.get_by_label("Show").select_option("archived")
+        page.get_by_role("button", name="Bring back").click()
+        assert not problems
+    finally:
+        context.close()
         daemon.process.terminate()
         daemon.process.wait(timeout=10)

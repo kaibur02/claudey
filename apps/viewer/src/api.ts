@@ -9,8 +9,16 @@ export interface Project {
 }
 export interface RoomMap {
   version: string;
-  areas: { id: string; rect: [number, number, number, number]; ground: string; walls?: string[] }[];
-  props: { kind: string; at: [number, number]; turn?: number; spot?: string; size?: number; file?: string }[];
+  areas: { id: string; rect: [number, number, number, number]; ground: string; walls?: string[]; wallColor?: string; floorColor?: string }[];
+  props: { id?: string; kind: string; at: [number, number]; turn?: number; spot?: string; size?: number; file?: string; color?: string; item?: Item }[];
+}
+export interface Item {
+  name: string; mount: "floor" | "wall";
+  parts: { shape: string; size: [number, number, number]; at: [number, number, number]; color: string; turn?: number; glow?: boolean }[];
+}
+export interface Arrangement {
+  id: string; title: string; changes: string[]; status: "proposed" | "saved" | "archived"; broken: boolean;
+  createdAt: string | null; current: boolean; room: RoomMap;
 }
 export interface Snapshot {
   room: RoomMap;

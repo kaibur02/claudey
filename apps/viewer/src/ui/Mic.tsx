@@ -32,7 +32,6 @@ export function Mic({ name, onText, onProblem }: { name: string; onText(text: st
   const [seconds, setSeconds] = useState(0);
   const recorder = useRef<MediaRecorder | null>(null);
   const pressedAt = useRef(0);
-  const wanted = useRef(false); // false if let go while the browser was still asking permission
 
   useEffect(() => {
     if (state !== "recording") return;
@@ -44,12 +43,10 @@ export function Mic({ name, onText, onProblem }: { name: string; onText(text: st
   useEffect(() => () => stop(), []);
 
   function stop() {
-    wanted.current = false;
     if (recorder.current?.state === "recording") recorder.current.stop();
   }
 
   async function start() {
-    wanted.current = true;
     onProblem("");
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
