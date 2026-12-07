@@ -65,7 +65,7 @@ def test_haiku_reads_the_text_and_prices_the_call(server, monkeypatch):
     assert sent["model"] == "claude-haiku-5-5" and sent["output_config"] == {"effort": "low"}
     assert "temperature" not in sent
     credentials = [v for k, v in seen[0][1].items() if k in ("authorization", "x-api-key")]
-    assert credentials == ["Bearer sk-test"] or credentials == ["sk-test"]  # only the key Claudey was given
+    assert credentials == ["Bearer sk-test"]  # how this SDK sends a key, and only the one Claudey was given
     assert haiku.worst_case_micros(len(seen[0][2])) >= result["usage"]["costMicros"]
 
 
@@ -109,6 +109,7 @@ def test_chatgpt_streams_a_reply_with_only_supported_fields(server, tmp_path):
     result = chatgpt.reply(signed_in(tmp_path), "m1", "be a pet", TURNS, 5, api=f"{base}/v1")
     assert result["text"] == "Hi you!" and result["usage"]["outputTokens"] == 3
     assert sorted(json.loads(seen[0][2])) == ["input", "instructions", "model", "store", "stream"]
+    assert seen[0][1]["accept"] == "text/event-stream"
 
 
 @pytest.mark.parametrize("status, kind, body, reason", [

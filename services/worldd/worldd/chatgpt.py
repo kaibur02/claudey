@@ -41,8 +41,8 @@ class SignInError(Exception):
 
 
 def _fetch(url: str, *, form: dict | None = None, body: dict | None = None, token: str | None = None,
-           timeout: float = 15):
-    headers = {"Accept": "application/json", "User-Agent": "claudey-local"}
+           timeout: float = 15, accept: str = "application/json"):
+    headers = {"Accept": accept, "User-Agent": "claudey-local"}
     data = None
     if form is not None:
         data = urllib.parse.urlencode(form).encode()
@@ -223,7 +223,8 @@ def reply(store: Secrets, model: str, instructions: str, messages: list[dict], t
     deadline = time.monotonic() + timeout
     text, size = [], 0
     try:
-        with _fetch(f"{api}/responses", body=body, token=token, timeout=timeout) as stream:
+        with _fetch(f"{api}/responses", body=body, token=token, timeout=timeout,
+                    accept="text/event-stream") as stream:
             for line in stream:
                 size += len(line)
                 if size > 1_000_000 or time.monotonic() > deadline:
