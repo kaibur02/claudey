@@ -46,7 +46,7 @@ the clock.
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
 - A screen-reader pass and a formal accessibility audit.
-- Owner sign-off on the character, colours and room.
+- Owner review of the character and room: given 2026-12-07 ("looks quite nice"); changes can follow docs/character-pipeline.md.
 
 ## Differences from the specification
 
