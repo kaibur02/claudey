@@ -1,0 +1,182 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  checkSession, get, getText, loadSettings, mutate, setSignedOutHandler,
+  type CreaturePose, type GalleryItem, type Message, type SettingsDoc, type Snapshot, type WorldEvent,
+} from "./api";
+import { connectLive } from "./live";
+import { Scene } from "./scene/Scene";
+import type { Spot } from "./scene/room";
+import { Activity } from "./ui/Activity";
+import { Gallery, Viewer } from "./ui/Gallery";
+import { Inbox } from "./ui/Inbox";
+import { Memories } from "./ui/Memories";
+import { SettingsPanel } from "./ui/SettingsPanel";
+import { SignIn } from "./ui/SignIn";
+
+type Tab = "inbox" | "gallery" | "memories" | "activity" | "settings";
+const TABS: [Tab, string][] = [["inbox", "Inbox"], ["gallery", "Gallery"], ["memories", "Memories"], ["activity", "Activity"]];
+
+function useReducedMotion(preference: "system" | "on" | "off") {
+  const [system, setSystem] = useState(() => matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    const query = matchMedia("(prefers-reduced-motion: reduce)");
+    const listen = () => setSystem(query.matches);
+    query.addEventListener("change", listen);
+    return () => query.removeEventListener("change", listen);
+  }, []);
+  return preference === "system" ? system : preference === "on";
+}
+
+export function App() {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    setSignedOutHandler(() => setSignedIn(false));
+    checkSession().then(setSignedIn, () => setSignedIn(false));
+  }, []);
+  if (signedIn === null) return <main className="signin"><p>Looking for his room…</p></main>;
+  if (!signedIn) return <SignIn onDone={() => setSignedIn(true)} />;
+  return <World />;
+}
+
+function World() {
+  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [artifacts, setArtifacts] = useState<GalleryItem[]>([]);
+  const [settings, setSettings] = useState<SettingsDoc | null>(null);
+  const [connected, setConnected] = useState(false);
+  const [tab, setTab] = useState<Tab>("inbox");
+  const [open, setOpen] = useState<string | null>(null);
+  const [cue, setCue] = useState("");
+  const [screenText, setScreenText] = useState("");
+  const [version, setVersion] = useState(0);
+  const pose = useRef<CreaturePose | null>(null);
+  const cursor = useRef({ epoch: "", seq: 0 });
+  const timer = useRef(0);
+
+  const refresh = useCallback(async () => {
+    const [world, inbox, gallery, config] = await Promise.all([
+      get<Snapshot>("/v1/world"), get<{ messages: Message[] }>("/v1/messages?limit=100"),
+      get<{ artifacts: GalleryItem[] }>("/v1/artifacts"), loadSettings(),
+    ]);
+    cursor.current = { epoch: world.epoch, seq: world.seq };
+    pose.current = world.pose;
+    setSnapshot(world);
+    setMessages(inbox.messages);
+    setArtifacts(gallery.artifacts);
+    setSettings(config);
+    setVersion((v) => v + 1);
+  }, []);
+
+  useEffect(() => {
+    let stop = () => {};
+    let cancelled = false;
+    void refresh().then(() => {
+      if (cancelled) return;
+      stop = connectLive({
+        cursor: () => cursor.current,
+        pose: (next) => { pose.current = next; },
+        connection: setConnected,
+        resync: refresh,
+        events: (events: WorldEvent[]) => {
+          cursor.current.seq = events[events.length - 1].seq;
+          const arrival = events.find((e) => e.type === "visit.arrived");
+          if (arrival?.data.text) setCue(String(arrival.data.text));
+          clearTimeout(timer.current);
+          timer.current = window.setTimeout(() => void refresh(), 250);
+        },
+      });
+    });
+    return () => { cancelled = true; stop(); };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!cue) return;
+    const id = setTimeout(() => setCue(""), 6000);
+    return () => clearTimeout(id);
+  }, [cue]);
+
+  const project = snapshot?.project;
+  const note = project?.tool === "notebook" ? artifacts.find((a) => a.id === project.artifactId) : undefined;
+  const noteKey = note ? `${note.id}:${note.revision}:${note.visibility}` : "";
+  const showDiary = settings?.settings.display.showDiary ?? false;
+  useEffect(() => {
+    if (!note) setScreenText("");
+    else if (note.visibility === "private" && !showDiary) setScreenText("dear diary…\n(private)");
+    else void getText(`/v1/artifacts/${note.id}/preview?revision=${note.revision}`).then(setScreenText);
+  }, [noteKey, showDiary]);
+
+  const reducedMotion = useReducedMotion(settings?.settings.display.reducedMotion ?? "system");
+
+  if (!snapshot || !settings) return <main className="signin"><p>Opening the door…</p></main>;
+
+  const name = snapshot.creature.name;
+  const mode = snapshot.mode;
+  const unread = messages.filter((m) => m.role === "creature" && !m.readAt).length;
+  const setMode = (command: "pause" | "resume" | "reset_stop") => void mutate("POST", "/v1/world/mode", { mode: command }).then(refresh);
+  const image = (id: string | null, revision: number) => (id && revision ? `/v1/artifacts/${id}/preview?revision=${revision}` : null);
+  const opened = artifacts.find((a) => a.id === open);
+
+  const inspect = (spot: Spot) => {
+    if (spot === "easel" && snapshot.easelArt) setOpen(snapshot.easelArt);
+    else if (spot === "wall" && snapshot.wallArt) setOpen(snapshot.wallArt);
+    else if (spot === "desk" && note) setOpen(note.id);
+    else setCue({
+      creature: `${name} is ${snapshot.status}. Energy ${Math.round(snapshot.energy * 100)}%.`,
+      easel: "His easel. A fresh canvas is waiting.", wall: "An empty frame, waiting for a finished painting.",
+      desk: "His little computer, where he writes.", window: "The window. The sky follows your clock.",
+      cushion: "His favourite cushion for naps.", shelf: "A shelf of tiny books he likes to browse.",
+    }[spot]);
+  };
+
+  const summary = (
+    <div>
+      <h2>{name} is {snapshot.status}</h2>
+      {project && <p>“{project.title}”: step {project.cursor} of {project.steps}</p>}
+    </div>
+  );
+
+  return (
+    <div className="app">
+      <main className="stage">
+        <Scene pose={pose} easel={image(snapshot.easelArt, snapshot.easelRevision)} wall={image(snapshot.wallArt, snapshot.wallRevision)}
+          screenText={screenText} quality={settings.settings.display.quality} reducedMotion={reducedMotion}
+          onInspect={inspect} fallback={summary} />
+        <header className="hud">
+          <div className="card">
+            <h1>{name} <span className={`mode ${mode}`}>{mode === "running" ? "awake" : mode}</span></h1>
+            <p>{mode === "running" ? snapshot.status : mode === "paused" ? "frozen until you resume" : "stopped by the emergency stop"}</p>
+            {project && mode === "running" && (
+              <progress aria-label={`Progress on ${project.title}`} max={project.steps} value={project.cursor} />
+            )}
+          </div>
+          <div className="controls">
+            {mode === "running" && <button onClick={() => setMode("pause")}>Pause</button>}
+            {mode === "paused" && <button className="primary" onClick={() => setMode("resume")}>Resume</button>}
+            {mode === "stopped"
+              ? <button onClick={() => setMode("reset_stop")}>Reset stop</button>
+              : <button className="danger" onClick={() => void mutate("POST", "/v1/world/stop").then(refresh)}>Stop</button>}
+            <button aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab(tab === "settings" ? "inbox" : "settings")}>⚙</button>
+          </div>
+        </header>
+        <div className="cue" role="status" aria-live="polite">{cue && <span>{cue}</span>}</div>
+        {!connected && <div className="banner">Reconnecting to his world…</div>}
+        {snapshot.degraded && <div className="banner">Read-only: the disk is nearly full. Free some space to let him carry on.</div>}
+      </main>
+      <aside>
+        <nav>
+          {TABS.map(([id, label]) => (
+            <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
+              {label}{id === "inbox" && unread > 0 && tab !== "inbox" && <b className="badge">{unread}</b>}
+            </button>
+          ))}
+        </nav>
+        {tab === "inbox" && <Inbox messages={messages} artifacts={artifacts} name={name} onOpen={setOpen} onChanged={() => void refresh()} />}
+        {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
+        {tab === "memories" && <Memories version={version} />}
+        {tab === "activity" && <Activity version={version} />}
+        {tab === "settings" && <SettingsPanel doc={settings} onChanged={() => void refresh()} />}
+      </aside>
+      {opened && <Viewer key={opened.id} artifact={opened} showDiary={showDiary} onClose={() => setOpen(null)} />}
+    </div>
+  );
+}

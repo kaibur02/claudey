@@ -1,0 +1,954 @@
+{
+ "$defs": {
+  "Action": {
+   "additionalProperties": false,
+   "properties": {
+    "actionId": {
+     "maxLength": 120,
+     "minLength": 1,
+     "title": "Actionid",
+     "type": "string"
+    },
+    "args": {
+     "additionalProperties": true,
+     "title": "Args",
+     "type": "object"
+    },
+    "expectedRevision": {
+     "default": 0,
+     "minimum": 0,
+     "title": "Expectedrevision",
+     "type": "integer"
+    },
+    "schemaVersion": {
+     "const": 1,
+     "default": 1,
+     "title": "Schemaversion",
+     "type": "integer"
+    },
+    "targetId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "default": null,
+     "title": "Targetid"
+    },
+    "type": {
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "type",
+    "actionId",
+    "args"
+   ],
+   "title": "Action",
+   "type": "object"
+  },
+  "Activity": {
+   "additionalProperties": false,
+   "properties": {
+    "goalIntervalSec": {
+     "default": 900,
+     "maximum": 86400,
+     "minimum": 60,
+     "title": "Goalintervalsec",
+     "type": "integer"
+    },
+    "workStepSec": {
+     "default": 14,
+     "maximum": 600,
+     "minimum": 3,
+     "title": "Workstepsec",
+     "type": "integer"
+    }
+   },
+   "title": "Activity",
+   "type": "object"
+  },
+  "Artifact": {
+   "additionalProperties": false,
+   "properties": {
+    "digest": {
+     "title": "Digest",
+     "type": "string"
+    },
+    "filename": {
+     "title": "Filename",
+     "type": "string"
+    },
+    "id": {
+     "title": "Id",
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "drawing",
+      "note"
+     ],
+     "title": "Kind",
+     "type": "string"
+    },
+    "projectId": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Projectid"
+    },
+    "provenance": {
+     "title": "Provenance",
+     "type": "string"
+    },
+    "revision": {
+     "title": "Revision",
+     "type": "integer"
+    },
+    "size": {
+     "title": "Size",
+     "type": "integer"
+    },
+    "title": {
+     "title": "Title",
+     "type": "string"
+    },
+    "updatedAt": {
+     "title": "Updatedat",
+     "type": "string"
+    },
+    "visibility": {
+     "enum": [
+      "private",
+      "shared"
+     ],
+     "title": "Visibility",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "projectId",
+    "kind",
+    "title",
+    "filename",
+    "visibility",
+    "revision",
+    "digest",
+    "size",
+    "provenance",
+    "updatedAt"
+   ],
+   "title": "Artifact",
+   "type": "object"
+  },
+  "CreaturePose": {
+   "additionalProperties": false,
+   "properties": {
+    "activeRoute": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Activeroute"
+    },
+    "activity": {
+     "enum": [
+      "idle",
+      "walk",
+      "sit",
+      "work",
+      "rest",
+      "look"
+     ],
+     "title": "Activity",
+     "type": "string"
+    },
+    "expression": {
+     "enum": [
+      "happy",
+      "surprised",
+      "excited",
+      "thoughtful",
+      "curious",
+      "proud",
+      "sleepy",
+      "content",
+      "wink"
+     ],
+     "title": "Expression",
+     "type": "string"
+    },
+    "gesture": {
+     "anyOf": [
+      {
+       "enum": [
+        "wave",
+        "cheer",
+        "think"
+       ],
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Gesture"
+    },
+    "heading": {
+     "title": "Heading",
+     "type": "number"
+    },
+    "station": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Station"
+    },
+    "x": {
+     "title": "X",
+     "type": "number"
+    },
+    "z": {
+     "title": "Z",
+     "type": "number"
+    }
+   },
+   "required": [
+    "x",
+    "z",
+    "heading",
+    "activity",
+    "gesture",
+    "expression",
+    "station",
+    "activeRoute"
+   ],
+   "title": "CreaturePose",
+   "type": "object"
+  },
+  "Display": {
+   "additionalProperties": false,
+   "properties": {
+    "quality": {
+     "default": "high",
+     "enum": [
+      "low",
+      "medium",
+      "high"
+     ],
+     "title": "Quality",
+     "type": "string"
+    },
+    "reducedMotion": {
+     "default": "system",
+     "enum": [
+      "system",
+      "on",
+      "off"
+     ],
+     "title": "Reducedmotion",
+     "type": "string"
+    },
+    "showDiary": {
+     "default": false,
+     "title": "Showdiary",
+     "type": "boolean"
+    }
+   },
+   "title": "Display",
+   "type": "object"
+  },
+  "Event": {
+   "additionalProperties": false,
+   "properties": {
+    "at": {
+     "title": "At",
+     "type": "string"
+    },
+    "data": {
+     "additionalProperties": true,
+     "title": "Data",
+     "type": "object"
+    },
+    "epoch": {
+     "title": "Epoch",
+     "type": "string"
+    },
+    "schemaVersion": {
+     "const": 1,
+     "default": 1,
+     "title": "Schemaversion",
+     "type": "integer"
+    },
+    "seq": {
+     "title": "Seq",
+     "type": "integer"
+    },
+    "tick": {
+     "title": "Tick",
+     "type": "integer"
+    },
+    "type": {
+     "title": "Type",
+     "type": "string"
+    }
+   },
+   "required": [
+    "epoch",
+    "seq",
+    "tick",
+    "type",
+    "at",
+    "data"
+   ],
+   "title": "Event",
+   "type": "object"
+  },
+  "LayerArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "name": {
+     "maxLength": 40,
+     "minLength": 1,
+     "title": "Name",
+     "type": "string"
+    }
+   },
+   "required": [
+    "name"
+   ],
+   "title": "LayerArgs",
+   "type": "object"
+  },
+  "Limits": {
+   "additionalProperties": false,
+   "properties": {
+    "attemptTimeoutMs": {
+     "default": 90000,
+     "maximum": 600000,
+     "minimum": 1000,
+     "title": "Attempttimeoutms",
+     "type": "integer"
+    },
+    "maxCloudAttempts": {
+     "default": 0,
+     "maximum": 1000,
+     "minimum": 0,
+     "title": "Maxcloudattempts",
+     "type": "integer"
+    },
+    "maxConcurrentCloud": {
+     "default": 0,
+     "maximum": 4,
+     "minimum": 0,
+     "title": "Maxconcurrentcloud",
+     "type": "integer"
+    },
+    "maxWorkerMsPerWindow": {
+     "default": 0,
+     "maximum": 86400000,
+     "minimum": 0,
+     "title": "Maxworkermsperwindow",
+     "type": "integer"
+    },
+    "strict": {
+     "default": true,
+     "title": "Strict",
+     "type": "boolean"
+    },
+    "windowSec": {
+     "default": 3600,
+     "maximum": 604800,
+     "minimum": 60,
+     "title": "Windowsec",
+     "type": "integer"
+    }
+   },
+   "title": "Limits",
+   "type": "object"
+  },
+  "Memory": {
+   "additionalProperties": false,
+   "properties": {
+    "reflectEveryProjects": {
+     "default": 5,
+     "maximum": 100,
+     "minimum": 2,
+     "title": "Reflecteveryprojects",
+     "type": "integer"
+    },
+    "retentionDays": {
+     "default": 365,
+     "maximum": 3650,
+     "minimum": 1,
+     "title": "Retentiondays",
+     "type": "integer"
+    }
+   },
+   "title": "Memory",
+   "type": "object"
+  },
+  "Message": {
+   "additionalProperties": false,
+   "properties": {
+    "artifactIds": {
+     "items": {
+      "type": "string"
+     },
+     "title": "Artifactids",
+     "type": "array"
+    },
+    "at": {
+     "title": "At",
+     "type": "string"
+    },
+    "body": {
+     "title": "Body",
+     "type": "string"
+    },
+    "id": {
+     "title": "Id",
+     "type": "string"
+    },
+    "readAt": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Readat"
+    },
+    "replyTo": {
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "type": "null"
+      }
+     ],
+     "title": "Replyto"
+    },
+    "role": {
+     "enum": [
+      "owner",
+      "creature"
+     ],
+     "title": "Role",
+     "type": "string"
+    },
+    "status": {
+     "enum": [
+      "queued",
+      "answered",
+      "deferred",
+      "delivered",
+      "read"
+     ],
+     "title": "Status",
+     "type": "string"
+    }
+   },
+   "required": [
+    "id",
+    "role",
+    "body",
+    "artifactIds",
+    "replyTo",
+    "status",
+    "at",
+    "readAt"
+   ],
+   "title": "Message",
+   "type": "object"
+  },
+  "ModeCommand": {
+   "additionalProperties": false,
+   "properties": {
+    "mode": {
+     "enum": [
+      "pause",
+      "resume",
+      "reset_stop"
+     ],
+     "title": "Mode",
+     "type": "string"
+    }
+   },
+   "required": [
+    "mode"
+   ],
+   "title": "ModeCommand",
+   "type": "object"
+  },
+  "NewCanvasArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "background": {
+     "default": "#FFF6EA",
+     "pattern": "^#[0-9A-Fa-f]{6}$",
+     "title": "Background",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Title",
+     "type": "string"
+    }
+   },
+   "required": [
+    "title"
+   ],
+   "title": "NewCanvasArgs",
+   "type": "object"
+  },
+  "NewMessage": {
+   "additionalProperties": false,
+   "properties": {
+    "artifactIds": {
+     "default": [],
+     "items": {
+      "type": "string"
+     },
+     "maxItems": 8,
+     "title": "Artifactids",
+     "type": "array"
+    },
+    "body": {
+     "maxLength": 2000,
+     "minLength": 1,
+     "title": "Body",
+     "type": "string"
+    }
+   },
+   "required": [
+    "body"
+   ],
+   "title": "NewMessage",
+   "type": "object"
+  },
+  "NewNoteArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "title": {
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Title",
+     "type": "string"
+    },
+    "visibility": {
+     "default": "private",
+     "enum": [
+      "private",
+      "shared"
+     ],
+     "title": "Visibility",
+     "type": "string"
+    }
+   },
+   "required": [
+    "title"
+   ],
+   "title": "NewNoteArgs",
+   "type": "object"
+  },
+  "Personality": {
+   "additionalProperties": false,
+   "properties": {
+    "calm": {
+     "default": 0.5,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Calm",
+     "type": "number"
+    },
+    "curiosity": {
+     "default": 0.7,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Curiosity",
+     "type": "number"
+    },
+    "playfulness": {
+     "default": 0.6,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Playfulness",
+     "type": "number"
+    },
+    "sociability": {
+     "default": 0.6,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Sociability",
+     "type": "number"
+    }
+   },
+   "title": "Personality",
+   "type": "object"
+  },
+  "Presence": {
+   "additionalProperties": false,
+   "properties": {
+    "greet": {
+     "default": true,
+     "title": "Greet",
+     "type": "boolean"
+    },
+    "greetCooldownSec": {
+     "default": 300,
+     "maximum": 86400,
+     "minimum": 0,
+     "title": "Greetcooldownsec",
+     "type": "integer"
+    }
+   },
+   "title": "Presence",
+   "type": "object"
+  },
+  "Routes": {
+   "additionalProperties": false,
+   "properties": {
+    "creative_design": {
+     "default": "local.rules",
+     "title": "Creative Design",
+     "type": "string"
+    },
+    "dialogue": {
+     "default": "local.rules",
+     "title": "Dialogue",
+     "type": "string"
+    },
+    "planning": {
+     "default": "local.rules",
+     "title": "Planning",
+     "type": "string"
+    },
+    "reflection": {
+     "default": "local.rules",
+     "title": "Reflection",
+     "type": "string"
+    }
+   },
+   "title": "Routes",
+   "type": "object"
+  },
+  "SessionExchange": {
+   "additionalProperties": false,
+   "properties": {
+    "code": {
+     "maxLength": 40,
+     "minLength": 4,
+     "title": "Code",
+     "type": "string"
+    }
+   },
+   "required": [
+    "code"
+   ],
+   "title": "SessionExchange",
+   "type": "object"
+  },
+  "Settings": {
+   "additionalProperties": false,
+   "properties": {
+    "activity": {
+     "$ref": "#/$defs/Activity",
+     "default": {
+      "goalIntervalSec": 900,
+      "workStepSec": 14
+     }
+    },
+    "allowPaidFallback": {
+     "default": false,
+     "title": "Allowpaidfallback",
+     "type": "boolean"
+    },
+    "display": {
+     "$ref": "#/$defs/Display",
+     "default": {
+      "quality": "high",
+      "reducedMotion": "system",
+      "showDiary": false
+     }
+    },
+    "limits": {
+     "$ref": "#/$defs/Limits",
+     "default": {
+      "attemptTimeoutMs": 90000,
+      "maxCloudAttempts": 0,
+      "maxConcurrentCloud": 0,
+      "maxWorkerMsPerWindow": 0,
+      "strict": true,
+      "windowSec": 3600
+     }
+    },
+    "memory": {
+     "$ref": "#/$defs/Memory",
+     "default": {
+      "reflectEveryProjects": 5,
+      "retentionDays": 365
+     }
+    },
+    "personality": {
+     "$ref": "#/$defs/Personality",
+     "default": {
+      "calm": 0.5,
+      "curiosity": 0.7,
+      "playfulness": 0.6,
+      "sociability": 0.6
+     }
+    },
+    "presence": {
+     "$ref": "#/$defs/Presence",
+     "default": {
+      "greet": true,
+      "greetCooldownSec": 300
+     }
+    },
+    "profile": {
+     "default": "Balanced",
+     "enum": [
+      "Offline",
+      "Eco",
+      "Balanced",
+      "Creative",
+      "Sleep",
+      "Custom"
+     ],
+     "title": "Profile",
+     "type": "string"
+    },
+    "routes": {
+     "$ref": "#/$defs/Routes",
+     "default": {
+      "creative_design": "local.rules",
+      "dialogue": "local.rules",
+      "planning": "local.rules",
+      "reflection": "local.rules"
+     }
+    },
+    "schemaVersion": {
+     "const": 1,
+     "default": 1,
+     "title": "Schemaversion",
+     "type": "integer"
+    }
+   },
+   "title": "Settings",
+   "type": "object"
+  },
+  "Shape": {
+   "additionalProperties": false,
+   "properties": {
+    "color": {
+     "pattern": "^#[0-9A-Fa-f]{6}$",
+     "title": "Color",
+     "type": "string"
+    },
+    "kind": {
+     "enum": [
+      "ellipse",
+      "rect",
+      "polygon"
+     ],
+     "title": "Kind",
+     "type": "string"
+    },
+    "opacity": {
+     "default": 1.0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Opacity",
+     "type": "number"
+    },
+    "points": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       }
+      ],
+      "type": "array"
+     },
+     "maxItems": 64,
+     "minItems": 2,
+     "title": "Points",
+     "type": "array"
+    }
+   },
+   "required": [
+    "kind",
+    "points",
+    "color"
+   ],
+   "title": "Shape",
+   "type": "object"
+  },
+  "ShapesArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "shapes": {
+     "items": {
+      "$ref": "#/$defs/Shape"
+     },
+     "maxItems": 64,
+     "minItems": 1,
+     "title": "Shapes",
+     "type": "array"
+    }
+   },
+   "required": [
+    "shapes"
+   ],
+   "title": "ShapesArgs",
+   "type": "object"
+  },
+  "Stroke": {
+   "additionalProperties": false,
+   "properties": {
+    "color": {
+     "pattern": "^#[0-9A-Fa-f]{6}$",
+     "title": "Color",
+     "type": "string"
+    },
+    "opacity": {
+     "default": 1.0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Opacity",
+     "type": "number"
+    },
+    "points": {
+     "items": {
+      "maxItems": 2,
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       },
+       {
+        "maximum": 1.0,
+        "minimum": 0.0,
+        "type": "number"
+       }
+      ],
+      "type": "array"
+     },
+     "maxItems": 200,
+     "minItems": 1,
+     "title": "Points",
+     "type": "array"
+    },
+    "width": {
+     "default": 0.01,
+     "exclusiveMinimum": 0,
+     "maximum": 0.2,
+     "title": "Width",
+     "type": "number"
+    }
+   },
+   "required": [
+    "points",
+    "color"
+   ],
+   "title": "Stroke",
+   "type": "object"
+  },
+  "StrokesArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "strokes": {
+     "items": {
+      "$ref": "#/$defs/Stroke"
+     },
+     "maxItems": 64,
+     "minItems": 1,
+     "title": "Strokes",
+     "type": "array"
+    }
+   },
+   "required": [
+    "strokes"
+   ],
+   "title": "StrokesArgs",
+   "type": "object"
+  },
+  "UndoArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "toRevision": {
+     "minimum": 1,
+     "title": "Torevision",
+     "type": "integer"
+    }
+   },
+   "required": [
+    "toRevision"
+   ],
+   "title": "UndoArgs",
+   "type": "object"
+  },
+  "WriteArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "mode": {
+     "default": "append",
+     "enum": [
+      "append",
+      "replace"
+     ],
+     "title": "Mode",
+     "type": "string"
+    },
+    "text": {
+     "maxLength": 4000,
+     "minLength": 1,
+     "title": "Text",
+     "type": "string"
+    }
+   },
+   "required": [
+    "text"
+   ],
+   "title": "WriteArgs",
+   "type": "object"
+  }
+ },
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "Claudey world contracts v1"
+}

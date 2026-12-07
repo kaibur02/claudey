@@ -1,0 +1,222 @@
+"""The real daemon and the built viewer in a real browser.
+
+Needs `npm run build` in apps/viewer and a Chromium (CLAUDEY_CHROMIUM, default /usr/lib/chromium/chromium).
+Set CLAUDEY_BROWSER=firefox to run against Playwright's Firefox build instead.
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+
+import pytest
+
+sync_api = pytest.importorskip("playwright.sync_api")
+
+ROOT = Path(__file__).resolve().parents[1]
+DIST = ROOT / "apps" / "viewer" / "dist"
+CHROMIUM = Path(os.environ.get("CLAUDEY_CHROMIUM", "/usr/lib/chromium/chromium"))
+BROWSER = os.environ.get("CLAUDEY_BROWSER", "chromium")
+
+pytestmark = pytest.mark.skipif(not (DIST / "index.html").exists() or (BROWSER == "chromium" and not CHROMIUM.exists()),
+                                reason="viewer is not built or no browser is available")
+
+
+class Daemon:
+    def __init__(self, home: Path) -> None:
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            self.port = probe.getsockname()[1]
+        self.base = f"http://127.0.0.1:{self.port}"
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "worldd.cli", "--home", str(home), "--port", str(self.port), "serve", "--seed", "5"],
+            env={**os.environ, "CLAUDEY_STATIC": str(DIST)}, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        for _ in range(100):
+            try:
+                urllib.request.urlopen(f"{self.base}/healthz", timeout=1)
+                break
+            except OSError:
+                time.sleep(0.1)
+        self.token = (home / "admin.token").read_text()
+
+    def api(self, method, path, body=None, headers=None):
+        request = urllib.request.Request(
+            self.base + path, method=method, data=None if body is None else json.dumps(body).encode(),
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json",
+                     "Idempotency-Key": str(time.time_ns()), **(headers or {})})
+        with urllib.request.urlopen(request, timeout=10) as response:
+            return json.load(response), response.headers
+
+    def settings(self, patch):
+        _, headers = self.api("GET", "/v1/settings")
+        self.api("PATCH", "/v1/settings", patch, {"If-Match": headers["ETag"]})
+
+
+@pytest.fixture(scope="module")
+def daemon(tmp_path_factory):
+    running = Daemon(tmp_path_factory.mktemp("e2e"))
+    running.settings({"activity": {"workStepSec": 3}, "presence": {"greetCooldownSec": 0}})
+    yield running
+    running.process.terminate()
+    running.process.wait(timeout=10)
+
+
+@pytest.fixture(scope="module")
+def browser():
+    with sync_api.sync_playwright() as playwright:
+        if BROWSER == "firefox":
+            instance = playwright.firefox.launch()
+        else:
+            instance = playwright.chromium.launch(executable_path=str(CHROMIUM), args=[
+                "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"])
+        yield instance
+        instance.close()
+
+
+def sign_in(page, daemon):
+    page.goto(daemon.base)
+    page.get_by_label("Sign-in code").fill(daemon.api("POST", "/v1/auth/launch-code")[0]["code"])
+    page.get_by_role("button", name="Come in").click()
+
+
+@pytest.fixture(scope="module")
+def session(browser, daemon):
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    problems = []
+    page.on("console", lambda m: m.type == "error" and problems.append(m.text))
+    page.on("pageerror", lambda e: problems.append(str(e)))
+    sign_in(page, daemon)
+    yield context, page, problems
+    context.close()
+
+
+def test_s03_the_rig_loads_and_arrival_is_announced_without_moving_focus(session):
+    _, page, _ = session
+    page.wait_for_selector('.scene[data-creature="ready"]', timeout=60_000)
+    sync_api.expect(page.locator(".cue")).to_contain_text("waves hello")
+    assert page.evaluate("document.activeElement.tagName") == "BODY"
+
+
+def test_s05_a_message_survives_reload_exactly_once(session):
+    _, page, _ = session
+    page.get_by_label("Message Claudey").fill("hello from the browser")
+    page.get_by_role("button", name="Send").click()
+    sync_api.expect(page.locator(".bubble.creature").first).to_be_visible(timeout=20_000)
+    page.reload()
+    sync_api.expect(page.locator(".bubble.owner", has_text="hello from the browser")).to_have_count(1, timeout=20_000)
+    sync_api.expect(page.locator(".bubble.owner small")).to_contain_text("answered")
+
+
+def test_s04_work_appears_in_the_gallery_and_downloads(session):
+    _, page, _ = session
+    page.get_by_role("button", name="Gallery").click()
+    sync_api.expect(page.locator(".gallery figure").first).to_be_visible(timeout=90_000)
+    page.locator(".gallery .thumb").first.click()
+    with page.expect_download() as download:
+        page.locator("dialog a", has_text="Save").last.click()
+    assert Path(download.value.path()).stat().st_size > 0
+    page.get_by_role("button", name="Close").click()
+
+
+def test_s06_settings_change_applies_live_and_stale_edits_are_reported(session, daemon):
+    _, page, _ = session
+    page.get_by_role("button", name="Settings").click()
+    page.get_by_role("button", name="Creative").click()
+    sync_api.expect(page.get_by_text("It applies from his next decision")).to_be_visible()
+    assert daemon.api("GET", "/v1/settings")[0]["settings"]["profile"] == "Creative"
+    page.get_by_label("Minutes between greetings").fill("7")
+    daemon.settings({"personality": {"calm": 0.9}})  # another viewer saves first
+    page.get_by_role("button", name="Save changes").click()
+    sync_api.expect(page.get_by_text("changed somewhere else")).to_be_visible()
+    daemon.settings({"presence": {"greetCooldownSec": 0}})
+
+
+def test_s08_pause_stop_and_reset_from_the_viewer(session, daemon):
+    _, page, _ = session
+    page.get_by_role("button", name="Pause").click()
+    sync_api.expect(page.locator(".mode")).to_have_text("paused")
+    page.get_by_role("button", name="Resume").click()
+    page.get_by_role("button", name="Stop", exact=True).click()
+    sync_api.expect(page.locator(".mode")).to_have_text("stopped")
+    assert daemon.api("GET", "/v1/world")[0]["mode"] == "stopped"
+    page.get_by_role("button", name="Reset stop").click()
+    sync_api.expect(page.locator(".mode")).to_have_text("paused")
+    page.get_by_role("button", name="Resume").click()
+
+
+def test_s09_a_memory_can_be_forgotten(session, daemon):
+    _, page, _ = session
+    page.get_by_role("button", name="Memories").click()
+    row = page.locator(".list li", has_text="hello from the browser")
+    row.get_by_role("button", name="Forget").click()
+    row.get_by_role("button", name="Really forget").click()
+    sync_api.expect(row).to_have_count(0)
+    assert not daemon.api("GET", "/v1/memories?q=browser")[0]["memories"]
+
+
+def test_s10_no_content_security_or_script_errors(session):
+    _, _, problems = session
+    relevant = [p for p in problems if "412" not in p]  # the deliberate stale save above
+    assert relevant == []
+
+
+@pytest.fixture
+def quiet_daemon(tmp_path):
+    """A world nobody else is looking at, so the next visit is a real arrival."""
+    running = Daemon(tmp_path / "quiet")
+    yield running
+    running.process.terminate()
+    running.process.wait(timeout=10)
+
+
+@pytest.fixture
+def make_context(browser):
+    contexts = []
+
+    def make(**options):
+        contexts.append(browser.new_context(**options))
+        return contexts[-1]
+
+    yield make
+    for context in contexts:
+        context.close()
+
+
+def test_reduced_motion_keeps_the_cues(make_context, quiet_daemon):
+    page = make_context(reduced_motion="reduce").new_page()
+    sign_in(page, quiet_daemon)
+    sync_api.expect(page.locator(".cue")).to_contain_text("waves hello", timeout=30_000)
+    page.wait_for_selector('.scene[data-creature="ready"]', timeout=60_000)
+
+
+def test_without_webgl_the_controls_still_work(make_context, quiet_daemon):
+    context = make_context()
+    context.add_init_script("HTMLCanvasElement.prototype.getContext = (function (real) { return function (kind, ...rest) {"
+                            " return String(kind).startsWith('webgl') ? null : real.call(this, kind, ...rest); }; })"
+                            "(HTMLCanvasElement.prototype.getContext);")
+    page = context.new_page()
+    sign_in(page, quiet_daemon)
+    sync_api.expect(page.locator(".no-webgl h2")).to_contain_text("Claudey is", timeout=30_000)
+    sync_api.expect(page.get_by_role("button", name="Stop", exact=True)).to_be_visible()
+    sync_api.expect(page.get_by_label("Message Claudey")).to_be_visible()
+
+
+def test_hidden_tabs_release_presence(session, daemon):
+    _, page, _ = session
+    page.bring_to_front()
+    deadline = time.time() + 20
+    while not daemon.api("GET", "/v1/world")[0]["observed"] and time.time() < deadline:
+        time.sleep(0.5)
+    assert daemon.api("GET", "/v1/world")[0]["observed"]
+    page.evaluate("""() => {
+      Object.defineProperty(document, 'visibilityState', {configurable: true, get: () => 'hidden'});
+      document.dispatchEvent(new Event('visibilitychange'));
+    }""")
+    deadline = time.time() + 20
+    while daemon.api("GET", "/v1/world")[0]["observed"] and time.time() < deadline:
+        time.sleep(0.5)
+    assert not daemon.api("GET", "/v1/world")[0]["observed"]

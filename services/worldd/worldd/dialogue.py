@@ -34,29 +34,57 @@ def mentioned(text: str) -> dict[str, float]:
     return keys
 
 
+def feedback(body: str) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    """Read each sentence on its own: (liked, disliked, wished-for) preference keys.
+
+    "I love your swirls! Could you paint me the sea?" is both praise and a request.
+    """
+    liked: dict[str, float] = {}
+    disliked: dict[str, float] = {}
+    wished: dict[str, float] = {}
+    for clause in re.split(r"[.!?;\n]+|\bbut\b", body.lower()):
+        keys = mentioned(clause)
+        negative = _has(r"don'?t like|do not like|hate|boring|ugly|stop (painting|writing)|no more", clause)
+        if negative:
+            disliked.update(keys or {"": 1.0})
+        elif _has(r"can you|could you|please|would you|why not|try|paint me|draw me|write me|make me", clause) and keys:
+            wished.update(keys)
+        elif _has(r"love|like|great|beautiful|pretty|nice|wonderful|amazing|good job|well done|cute", clause):
+            liked.update(keys or {"": 1.0})
+    return liked, disliked, wished
+
+
 def reply(rng: random.Random, body: str, ctx: dict) -> tuple[str, str, dict[str, float], str]:
     """Return (reply text, intent, preference deltas, expression)."""
     text = body.lower()
     keys = mentioned(text)
     last = ctx.get("last_work")
-    negative = _has(r"don'?t like|hate|boring|ugly|stop (painting|writing)|no more", text)
-    positive = not negative and _has(r"love|like|great|beautiful|pretty|nice|wonderful|amazing|good job|well done|cute", text)
-    wish = not negative and _has(r"can you|could you|please|would you|why not|try|paint me|draw me|write me|make me", text)
+    liked, disliked, wished = feedback(body)
 
-    if positive or negative:
-        sign = 1.0 if positive else -1.0
-        target = keys or (ctx.get("last_keys") or {})
-        deltas = {k: sign * 0.35 for k in target}
-        if positive:
-            text_out = (f"Eee, thank you! I'll remember that you liked {'“' + last + '”' if last and not keys else 'that'}."
-                        if rng.random() < 0.6 else "That makes my whole face warm. I'll keep it in mind!")
-            return text_out, "praise", deltas, "proud"
+    def targets(found: dict) -> dict:  # praise with no subject refers to the latest work
+        named = {k: 1.0 for k in found if k}
+        return named or (ctx.get("last_keys") or {})
+
+    deltas: dict[str, float] = {}
+    for found, weight in ((liked, 0.35), (disliked, -0.35)):
+        for key in targets(found) if found else ():
+            deltas[key] = deltas.get(key, 0) + weight
+    for key in wished:
+        deltas[key] = deltas.get(key, 0) + 0.6
+
+    if wished:
+        wanted = next((SUBJECTS[k[8:]] for k in wished if k.startswith("subject:") and k[8:] in SUBJECTS), None)
+        what = wanted or ("some writing" if "tool:notebook" in wished else "a picture")
+        thanks = "Thank you! " if liked else ""
+        return (f"{thanks}Ooh, {what}. I'll put it high on my list. I can't promise it'll be next!",
+                "wish", deltas, "excited")
+    if disliked:
         return "Okay. I'll try something different next time.", "dislike", deltas, "thoughtful"
-    if wish and keys:
-        wanted = next((SUBJECTS[k[8:]] for k in keys if k.startswith("subject:") and k[8:] in SUBJECTS), None)
-        what = wanted or ("some writing" if "tool:notebook" in keys else "a picture")
-        return (f"Ooh, {what}. I'll put it high on my list. I can't promise it'll be next!",
-                "wish", {k: 0.6 for k in keys}, "excited")
+    if liked:
+        named = set(liked) != {""}
+        text_out = (f"Eee, thank you! I'll remember that you liked {'“' + last + '”' if last and not named else 'that'}."
+                    if rng.random() < 0.6 else "That makes my whole face warm. I'll keep it in mind!")
+        return text_out, "praise", deltas, "proud"
     if _has(r"what.*(doing|up to|working)|busy", text):
         return (f"Right now I'm {ctx.get('doing', 'pottering about')}.", "status", {}, "content")
     if _has(r"(what|anything).*(made|make|new)|show me", text):

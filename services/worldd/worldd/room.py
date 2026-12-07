@@ -11,7 +11,7 @@ ROOM_VERSION = 1
 BOUNDS = (-3.7, -2.7, 3.7, 2.7)
 
 STATIONS = {
-    "easel": {"label": "easel", "object": (2.55, -1.65), "stand": (1.85, -0.95)},
+    "easel": {"label": "easel", "object": (2.6, -1.35), "stand": (1.68, -1.35)},
     "desk": {"label": "desk computer", "object": (-3.35, -0.5), "stand": (-2.55, -0.5)},
     "cushion": {"label": "cushion", "object": (-2.2, 1.5), "stand": (-2.2, 1.5)},
     "window": {"label": "window", "object": (0.0, -3.0), "stand": (0.0, -2.15)},
@@ -19,16 +19,16 @@ STATIONS = {
     "rug": {"label": "rug", "object": (0.0, 0.6), "stand": (0.0, 0.8)},
 }
 # (x, z, radius) already inflated by the creature's own radius
-OBSTACLES = [(-3.35, -0.5, 0.62), (2.55, -1.65, 0.65), (3.55, 0.7, 0.6), (-3.2, -2.35, 0.6), (2.9, 2.2, 0.55)]
+OBSTACLES = [(-3.35, -0.5, 0.62), (2.6, -1.35, 0.62), (3.55, 0.7, 0.6), (-3.2, -2.35, 0.6), (2.9, 2.2, 0.55)]
 HUBS = [(-1.4, -1.5), (1.0, -1.6), (-1.4, 0.4), (1.5, 0.4), (0.0, 1.8), (2.0, 1.5), (-2.4, -1.7), (3.1, -0.4)]
 
 
+# Headings held at a station. Side-on ones lean toward the viewer so his face stays visible.
+FACING = {"easel": 0.8, "desk": -0.8, "cushion": 0.35, "window": math.pi, "shelf": 1.2, "rug": 0.0}
+
+
 def facing(station: str) -> float:
-    """Heading to hold once at the station."""
-    if station in ("rug", "cushion"):
-        return 0.35 if station == "cushion" else 0.0
-    (ox, oz), (sx, sz) = STATIONS[station]["object"], STATIONS[station]["stand"]
-    return math.atan2(ox - sx, oz - sz)
+    return FACING[station]
 
 
 def _clear(a, b) -> bool:

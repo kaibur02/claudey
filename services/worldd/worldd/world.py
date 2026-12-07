@@ -470,7 +470,7 @@ class World:
     def _after_step(self, project: dict, result: dict, label: str) -> None:
         if project["tool"] == "paint":
             self.state["easelArt"] = result["artifactId"]
-        self._status(f"{label} on “{project['title']}”")
+        self._status(f"{label} for “{project['title']}”")
         self.persist()
 
     def _step_failed(self, project: dict, reason: str, code: str) -> None:
@@ -623,7 +623,7 @@ class World:
             if greet:
                 self.state["lastGreetAt"] = self.clock.iso()
                 if self.mode == "running":
-                    self._gesture("wave", 2800, "happy")
+                    self._gesture("wave", 4200, "happy")
             unread = tx.one("SELECT COUNT(*) AS n FROM messages WHERE role='creature' AND read_at IS NULL")["n"]
             tx.emit("visit.arrived", {"greet": greet, "unread": unread,
                                       "text": f"{self.creature['name']} waves hello." if greet else None})

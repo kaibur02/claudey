@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { ApiError, mutate, type Settings, type SettingsDoc } from "../api";
+
+type Draft = Settings;
+const PROFILES = ["Offline", "Eco", "Balanced", "Creative", "Sleep", "Custom"] as const;
+const PROFILE_HELP: Record<string, string> = {
+  Offline: "No outside services, normal pace.", Eco: "Fewer wake-ups, simpler graphics.", Balanced: "A new idea about every 15 minutes.",
+  Creative: "Busy: a new idea every few minutes.", Sleep: "Mostly resting.", Custom: "Your own mix.",
+};
+const ROLES = { planning: "Choosing what to do", dialogue: "Talking to you", reflection: "Looking back", creative_design: "Making things" } as const;
+
+/** Only the fields that changed, so the profile's own defaults still apply. */
+function difference(before: any, after: any): any {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(after)) {
+    if (typeof after[key] === "object") {
+      const inner = difference(before[key], after[key]);
+      if (Object.keys(inner).length) out[key] = inner;
+    } else if (after[key] !== before[key]) out[key] = after[key];
+  }
+  return out;
+}
+
+export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(): void }) {
+  const [draft, setDraft] = useState<Draft>(doc.settings);
+  const [note, setNote] = useState("");
+  const [base, setBase] = useState(doc);
+  const dirty = Object.keys(difference(base.settings, draft)).length > 0;
+  // Pick up changes made elsewhere unless there are unsaved edits here.
+  useEffect(() => { if (!dirty) { setBase(doc); setDraft(doc.settings); } }, [doc.revision]);
+
+  const set = (path: string, value: unknown) => setDraft((current) => {
+    const next: any = structuredClone(current);
+    const keys = path.split(".");
+    keys.slice(0, -1).reduce((o, k) => o[k], next)[keys.at(-1)!] = value;
+    return next;
+  });
+
+  const apply = async (patch: object) => {
+    try {
+      const result = await mutate<{ revision: number; settings: Settings }>("PATCH", "/v1/settings", patch, { "If-Match": base.etag });
+      setBase({ ...base, settings: result.settings, revision: result.revision, etag: base.etag.replace(/-\d+"$/, `-${result.revision}"`) });
+      setDraft(result.settings);
+      setNote("Saved. It applies from his next decision.");
+      onChanged();
+    } catch (problem) {
+      if (problem instanceof ApiError && problem.status === 412) {
+        setBase(doc);
+        setDraft(doc.settings);
+        setNote("Settings changed somewhere else. They have been reloaded; please make your change again.");
+        onChanged();
+      } else setNote((problem as Error).message);
+    }
+  };
+
+  const slider = (path: string, label: string, value: number) => (
+    <label className="row">{label}<input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => set(path, Number(e.target.value))} /></label>
+  );
+  const number = (path: string, label: string, value: number, min: number, max: number, scale = 1) => (
+    <label className="row">{label}
+      <input type="number" min={min} max={max} value={Math.round(value / scale)}
+        onChange={(e) => set(path, Math.min(max, Math.max(min, Number(e.target.value) || min)) * scale)} />
+    </label>
+  );
+  const check = (path: string, label: string, value: boolean, disabled = false) => (
+    <label className="row">{label}<input type="checkbox" checked={value} disabled={disabled} onChange={(e) => set(path, e.target.checked)} /></label>
+  );
+
+  return (
+    <>
+      <div className="scroll settings">
+        <fieldset>
+          <legend>Profile</legend>
+          <div className="profiles">
+            {PROFILES.map((p) => (
+              <button key={p} aria-pressed={base.settings.profile === p} onClick={() => void apply({ profile: p })}>{p}</button>
+            ))}
+          </div>
+          <p className="help">{PROFILE_HELP[base.settings.profile]}</p>
+        </fieldset>
+        <fieldset>
+          <legend>Personality</legend>
+          {slider("personality.curiosity", "Curious", draft.personality.curiosity)}
+          {slider("personality.playfulness", "Playful", draft.personality.playfulness)}
+          {slider("personality.calm", "Calm", draft.personality.calm)}
+          {slider("personality.sociability", "Likes sharing", draft.personality.sociability)}
+        </fieldset>
+        <fieldset>
+          <legend>Pace and visits</legend>
+          {number("activity.goalIntervalSec", "Minutes between projects", draft.activity.goalIntervalSec, 1, 1440, 60)}
+          {number("activity.workStepSec", "Seconds per creative step", draft.activity.workStepSec, 3, 600)}
+          {check("presence.greet", "Wave when you arrive", draft.presence.greet)}
+          {number("presence.greetCooldownSec", "Minutes between greetings", draft.presence.greetCooldownSec, 0, 1440, 60)}
+        </fieldset>
+        <fieldset>
+          <legend>Display and privacy</legend>
+          <label className="row">Graphics quality
+            <select value={draft.display.quality} onChange={(e) => set("display.quality", e.target.value)}>
+              <option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option>
+            </select>
+          </label>
+          <label className="row">Reduced motion
+            <select value={draft.display.reducedMotion} onChange={(e) => set("display.reducedMotion", e.target.value)}>
+              <option value="system">Follow system</option><option value="on">On</option><option value="off">Off</option>
+            </select>
+          </label>
+          {check("display.showDiary", "Show his diary openly", draft.display.showDiary)}
+          {number("memory.retentionDays", "Keep memories (days)", draft.memory.retentionDays, 1, 3650)}
+          {number("memory.reflectEveryProjects", "Look back every N projects", draft.memory.reflectEveryProjects, 2, 100)}
+        </fieldset>
+        <fieldset>
+          <legend>Thinking: which model does what</legend>
+          <ul className="providers">
+            {doc.providers.map((p) => (
+              <li key={p.id}><i className={`dot ${p.provider}`} /><strong>{p.label}</strong>
+                <small>{p.available ? "ready" : p.reason}</small></li>
+            ))}
+          </ul>
+          {(Object.keys(ROLES) as (keyof typeof ROLES)[]).map((role) => (
+            <label className="row" key={role}>{ROLES[role]}
+              <select value={draft.routes[role]} onChange={(e) => set(`routes.${role}`, e.target.value)}>
+                {doc.providers.map((p) => (
+                  <option key={p.id} value={p.id} disabled={!p.available || !p.roles.includes(role)}>
+                    {p.label}{p.available ? "" : " (not available yet)"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+        </fieldset>
+        <fieldset>
+          <legend>Limits for outside services</legend>
+          <p className="help">Used in this window: {doc.usage.attempts} attempts, {Math.round(doc.usage.workerMs / 1000)} s of work.</p>
+          {number("limits.windowSec", "Window (minutes)", draft.limits.windowSec, 1, 10080, 60)}
+          {number("limits.maxCloudAttempts", "Attempts per window", draft.limits.maxCloudAttempts, 0, 1000)}
+          {number("limits.maxConcurrentCloud", "Jobs at once", draft.limits.maxConcurrentCloud, 0, 4)}
+          {number("limits.maxWorkerMsPerWindow", "Run time per window (seconds)", draft.limits.maxWorkerMsPerWindow, 0, 86400, 1000)}
+          {number("limits.attemptTimeoutMs", "Give up after (seconds)", draft.limits.attemptTimeoutMs, 1, 600, 1000)}
+          {check("limits.strict", "Strict: only routes with hard limits", draft.limits.strict)}
+          {check("allowPaidFallback", "Allow paid API use (no paid route in this release)", draft.allowPaidFallback, true)}
+        </fieldset>
+      </div>
+      <div className="bar">
+        <span role="status">{note}</span>
+        <button className="primary" disabled={!dirty} onClick={() => void apply(difference(base.settings, draft))}>Save changes</button>
+      </div>
+    </>
+  );
+}

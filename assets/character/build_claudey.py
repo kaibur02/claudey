@@ -386,7 +386,7 @@ def look(p):
 
 
 def wave(p):
-    return {"arm.R": {"rot": (0, 72 + 24 * S(p * 3), 12)}, "arm.L": {"rot": (0, 4, 0)},
+    return {"arm.R": {"rot": (0, 58 + 28 * S(p * 3), 24), "loc": (-0.075, -0.07, 0.095)}, "arm.L": {"rot": (0, 4, 0)},
             "body": {"rot": (0, -7, 0), "loc": (0, 0, 0.022 * abs(S(p * 2)))},
             "fin_claude": {"rot": (0, 8 * S(p * 3, -0.2), 0)}, "fin_gemini": {"rot": (0, 5 * S(p * 3, -0.4), 0)}}
 
@@ -394,7 +394,8 @@ def wave(p):
 def cheer(p):
     hop = abs(S(p))
     return {"root": {"loc": (0, 0, 0.12 * hop)}, "body": {"rot": (-6 * hop, 0, 0)},
-            "arm.R": {"rot": (0, 68 + 10 * S(p * 4), 0)}, "arm.L": {"rot": (0, -68 - 10 * S(p * 4), 0)},
+            "arm.R": {"rot": (0, 62 + 10 * S(p * 4), 10), "loc": (-0.07, -0.05, 0.08)},
+            "arm.L": {"rot": (0, -62 - 10 * S(p * 4), -10), "loc": (0.07, -0.05, 0.08)},
             "leg.L": {"rot": (18 * hop, -10 * hop, 0)}, "leg.R": {"rot": (18 * hop, 10 * hop, 0)},
             "fin_claude": {"rot": (0, -12 * S(p * 2), 0)}, "fin_openai": {"rot": (0, 9 * S(p * 2), 0)}}
 
