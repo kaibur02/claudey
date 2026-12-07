@@ -90,59 +90,88 @@ def main() -> None:
     record = open(args.out / "samples.jsonl", "a", buffering=1)
     daemon = Daemon(home, log)
     identity = daemon.api("GET", "/v1/world")["creature"]["id"]
-    minutes = int(args.hours * 60)
-    started = time.time()
-    problems, rows, backups, visits, killed = [], [], 0, 0, False
+    problems, rows = [], []
+    done = {"visits": 0, "backups": 0, "killed": False}
+
+    def problem(text: str) -> None:
+        problems.append(text)
+        with open(args.out / "problems.log", "a") as out:
+            out.write(f"{time.strftime('%F %T')} {text}\n")
+
     last_cpu, _ = daemon.sample()
     last_time = time.monotonic()
+
+    def measure(what: str | None) -> None:
+        """One row per interval since the last one. `what` names anything that disturbed it."""
+        nonlocal last_cpu, last_time
+        cpu, rss = daemon.sample()
+        now = time.monotonic()
+        row = {"at": time.strftime("%F %T"), "seconds": round(now - last_time, 1),
+               "cpuPercent": round(100 * (cpu - last_cpu) / (now - last_time), 3), "rssMiB": round(rss, 1), "busy": what}
+        last_cpu, last_time = cpu, now
+        rows.append(row)
+        record.write(json.dumps(row) + "\n")
+
+    started, tick, settling = time.time(), 0, False
     try:
-        for minute in range(1, minutes + 1):
-            time.sleep(max(0.0, started + minute * 60 - time.time()))
+        while time.time() - started < args.hours * 3600:
+            time.sleep(60)
+            tick += 1
             if daemon.process.poll() is not None:
-                problems.append(f"minute {minute}: daemon exited with {daemon.process.returncode}")
+                problem(f"daemon exited with {daemon.process.returncode}")
                 break
-            cpu, rss = daemon.sample()
-            now = time.monotonic()
-            row = {"minute": minute, "cpuPercent": round(100 * (cpu - last_cpu) / (now - last_time), 3),
-                   "rssMiB": round(rss, 1), "visited": minute % 30 == 15}
-            last_cpu, last_time = cpu, now
-            rows.append(row)
-            record.write(json.dumps(row) + "\n")
+            measure("settling" if settling else None)  # a visitor's presence takes a moment to lapse
+            settling = False
+            due = []
+            if tick == 2 or tick % 30 == 15:
+                due.append("visit")
+            if tick % 240 == 60:
+                due.append("backup")
+            if not done["killed"] and time.time() - started >= args.hours * 1800:
+                due.append("kill")
+            if not due:
+                continue
             try:
-                if minute % 30 == 15 and minute < minutes:
-                    problems += visit(daemon, 120)
-                    visits += 1
-                if minute % 240 == 60:
+                if "visit" in due:
+                    for error in visit(daemon, 120):
+                        problem(f"page error: {error}")
+                    done["visits"] += 1
+                    settling = True
+                if "backup" in due:
                     daemon.api("POST", "/v1/backups")
-                    backups += 1
-                if minute == minutes // 2:
+                    done["backups"] += 1
+                if "kill" in due:
+                    done["killed"] = True
                     before = daemon.api("GET", "/v1/world")
+                    measure("+".join(due))
                     daemon.process.send_signal(signal.SIGKILL)
                     daemon.process.wait()
                     daemon.start()
                     last_cpu, _ = daemon.sample()
                     last_time = time.monotonic()
                     after = daemon.api("GET", "/v1/world")
-                    killed = True
                     if after["creature"]["id"] != identity or after["tick"] < before["tick"] - 2000:
-                        problems.append(f"after the kill: tick {before['tick']} -> {after['tick']}")
+                        problem(f"after the kill: tick {before['tick']} -> {after['tick']}")
+                    settling = True
+                    continue
             except Exception as error:  # keep the run going and report it
-                problems.append(f"minute {minute}: {type(error).__name__}: {str(error)[:200]}")
+                problem(f"{'+'.join(due)}: {type(error).__name__}: {str(error)[:200]}")
+            measure("+".join(due))
         final = daemon.api("GET", "/v1/world")
         works = len(daemon.api("GET", "/v1/artifacts")["artifacts"])
         if final["creature"]["id"] != identity:
-            problems.append("identity changed")
+            problem("identity changed")
     finally:
         daemon.process.terminate()
         daemon.process.wait(timeout=20)
 
-    quiet = [r for r in rows if not r["visited"]]
-    first = [r for r in quiet if r["minute"] <= 30]
+    quiet = [r for r in rows if not r["busy"]]
+    first = quiet[:30]
 
     def mean(items, key):
         return round(sum(r[key] for r in items) / len(items), 3) if items else None
 
-    summary = {"minutes": len(rows), "visits": visits, "backups": backups, "killedAndRestarted": killed,
+    summary = {"hours": round((time.time() - started) / 3600, 2), "quietSamples": len(quiet), **done,
                "artifacts": works, "problems": problems,
                "first30": {"cpuPercent": mean(first, "cpuPercent"), "peakRssMiB": max((r["rssMiB"] for r in first), default=None)},
                "unobserved": {"cpuPercent": mean(quiet, "cpuPercent"), "peakRssMiB": max((r["rssMiB"] for r in rows), default=None),
