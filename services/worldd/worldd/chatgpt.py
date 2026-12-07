@@ -214,12 +214,15 @@ def _reason(code: str, status: int | None = None) -> str:
 
 
 def reply(store: Secrets, model: str, instructions: str, messages: list[dict], timeout: float,
-          api: str = API, token_url: str = TOKEN) -> dict:
+          api: str = API, token_url: str = TOKEN, as_json: bool = True) -> dict:
     try:
         token = access_token(store, token_url)
     except SignInError as error:
         return {"status": "failed", "reason": str(error)}
     body = {"model": model, "instructions": instructions, "input": messages, "store": False, "stream": True}
+    if as_json:  # without this the model copies the plain style of earlier replies and drops the commands
+        body["text"] = {"format": {"type": "json_object"}}
+        body["input"] = [*messages, {"role": "developer", "content": "Answer with the JSON object described."}]
     deadline = time.monotonic() + timeout
     text, size = [], 0
     try:
@@ -253,6 +256,8 @@ def reply(store: Secrets, model: str, instructions: str, messages: list[dict], t
                     return {"status": "failed", "reason": _reason(str(detail.get("code", "")))}
     except urllib.error.HTTPError as error:
         code = _error_code(error)
+        if as_json and error.code == 400:  # this connection or model will not take a format: ask plainly
+            return reply(store, model, instructions, messages, timeout, api, token_url, as_json=False)
         return {"status": "failed", "reason": _reason(code, error.code)}
     except OSError:
         return {"status": "outcome_unknown", "reason": "connection_lost"}

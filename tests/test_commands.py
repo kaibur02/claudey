@@ -146,3 +146,14 @@ def test_a_chosen_provider_with_zero_limits_says_so(make_world):
     assert world.broker.creative_state() == {"route": "mock.task", "blocked": "limits_zero"}
     patch(world, ENABLE)
     assert world.broker.creative_state()["blocked"] is None
+
+
+def test_a_piece_a_helper_finished_is_credited_to_the_helper(make_world):
+    launched = []
+    world = make_world(adapters=adapters(launched))
+    patch(world, ENABLE)
+    world.post_message("paint me the sea please", [])
+    run_until(world, lambda: launched, limit=200)
+    launched[0].succeed()
+    run_until(world, lambda: not world.open_requests(), limit=200)
+    assert world.artifacts()[0]["provenance"] == "mock.task"

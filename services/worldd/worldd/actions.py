@@ -141,8 +141,11 @@ class Tools:
                         visibility, revision, provenance, now, now))
         else:
             artifact_id, revision = action.targetId, action.expectedRevision + 1
-            changed = tx.execute("UPDATE artifacts SET revision=?, updated_at=? WHERE id=? AND revision=?",
-                                 (revision, now, artifact_id, action.expectedRevision)).rowcount
+            # A piece started here and finished by a helper is credited to the helper.
+            changed = tx.execute("UPDATE artifacts SET revision=?, updated_at=?, provenance=CASE WHEN ?='local.rules' "
+                                 "THEN provenance ELSE ? END WHERE id=? AND revision=?",
+                                 (revision, now, provenance or "local.rules", provenance, artifact_id,
+                                  action.expectedRevision)).rowcount
             if changed != 1:
                 raise WorldError("stale_target", "Target changed during commit", 409)
         tx.execute("INSERT INTO artifact_versions VALUES(?,?,?,?,?,?,?,?)",

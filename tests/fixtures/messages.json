@@ -24,5 +24,6 @@
   {"says": "can you add a fish tank to your home", "does": ["renovate"]},
   {"says": "can you paint me a plant", "does": ["paint"]},
   {"says": "can you build me a game about moving furniture", "does": ["build"]},
-  {"says": "your room looks lovely", "does": []}
+  {"says": "your room looks lovely", "does": []},
+  {"says": "turn your room into a cosy cat corner: a cat bed with a sleeping cat, a fish tank, and sage green walls", "does": ["renovate"], "mentions": "fish tank"}
 ]

@@ -108,7 +108,7 @@ def test_chatgpt_streams_a_reply_with_only_supported_fields(server, tmp_path):
     script["/v1/responses"] = (200, "text/event-stream", sse(*DELTAS, done))
     result = chatgpt.reply(signed_in(tmp_path), "m1", "be a pet", TURNS, 5, api=f"{base}/v1")
     assert result["text"] == "Hi you!" and result["usage"]["outputTokens"] == 3
-    assert sorted(json.loads(seen[0][2])) == ["input", "instructions", "model", "store", "stream"]
+    assert sorted(json.loads(seen[0][2])) == ["input", "instructions", "model", "store", "stream", "text"]
     assert seen[0][1]["accept"] == "text/event-stream"
 
 
