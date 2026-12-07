@@ -19,9 +19,21 @@ trap 'rm -rf "$work"' EXIT
 
 was_running=no
 systemctl --user is-active --quiet claudey.service && was_running=yes && systemctl --user stop claudey.service
-# Keep the data safe before replacing the program.
+# Keep the data safe before replacing the program. The backup API includes what is still in the
+# write-ahead log (a plain copy would miss it after a crash), and the copy is verified.
 if [ -f "$data/claudey/world.db" ]; then
-  cp -a "$data/claudey/world.db" "$data/claudey/world.db.before-$version"
+  python3 - "$data/claudey/world.db" "$data/claudey/world.db.before-$version" <<'PY'
+import os, sqlite3, sys
+source, target = sqlite3.connect(sys.argv[1]), sys.argv[2]
+copy = sqlite3.connect(target + ".new")
+source.backup(copy)
+if copy.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+    sys.exit("The pre-upgrade copy failed its integrity check; nothing was changed.")
+copy.execute("PRAGMA journal_mode=DELETE")
+copy.close()
+os.chmod(target + ".new", 0o600)
+os.replace(target + ".new", target)
+PY
 fi
 
 rm -rf "$release.new"

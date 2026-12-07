@@ -37,8 +37,9 @@ Needs `uv`, `npm` and Python 3.14.
 | Service | `~/.config/systemd/user/claudey.service` |
 | Launcher | `~/.local/share/applications/claudey.desktop` |
 
-Upgrades copy `world.db` to `world.db.before-<version>` first. To roll back, reinstall the older checkout
-and restore that copy or a backup.
+Upgrades save a verified copy of the database as `world.db.before-<version>` first. To roll back, stop the
+service, reinstall the older checkout, replace `world.db` with that copy and delete `world.db-wal` and
+`world.db-shm`. Or restore a backup as below.
 
 ## Restore a backup
 
