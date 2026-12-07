@@ -32,6 +32,7 @@ export interface SettingsDoc {
 export interface Run {
   id: string; role: string; route: string; reason: string; status: string; durationMs: number; at: string;
   usage: { tokenSource: string; costSource: string; inputTokens: number | null; costMicros: number | null };
+  sent: { categories: string[]; bytes: number } | null;
 }
 export interface MemoryItem { id: string; kind: string; text: string; private: boolean; at: string }
 

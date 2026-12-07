@@ -1,6 +1,6 @@
-# Acceptance report: local MVP (M0–M2)
+# Acceptance report: local MVP and optional providers
 
-Version 0.1.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
+Version 0.2.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
 Python 3.14, Chromium 158, Playwright Firefox.
 
 Run everything with `ops/check.sh`. Tests are named by story ID.
@@ -15,11 +15,11 @@ Run everything with `ops/check.sh`. Tests are named by story ID.
 | S04 chooses and makes things | Pass | `test_s04_*`, `test_first_slice.py` |
 | S05 typed messages | Pass | `test_s05_*` (API and browser) |
 | S06 live settings and budgets | Pass with mock adapter | `test_s06_*` |
-| S07 network and billing control | Pass | `test_s07_*`; no adapter in this release can launch anything |
+| S07 network and billing control | Pass | `test_s07_*`, `test_providers.py`, `test_chat.py`: nothing can be sent until the owner connects or tests a route |
 | S08 inspect and interrupt | Pass | `test_s08_*`; Stop reaps a real worker process group and stays latched on the real service |
 | S09 ownership: backup, restore, forget | Pass | `test_s09_*`, `test_ownership.py` |
 | S10 tools stay in his world | Pass | `test_s10_*`; browser run shows no CSP or script errors |
-| S11 provider adapters | **Built, not qualified** | `test_providers.py` with stand-in programs; real programs checked for flags and error format with no account and no network. Each route needs the owner's `claudey providers test` |
+| S11 provider adapters | **Built, not qualified** | `test_providers.py`, `test_chat.py`, `test_connect.py` with stand-ins; creative CLIs checked for flags and error format with no account and no network. Each route needs the owner's `claudey providers test` or `connect` |
 | S12–S13 | Not in this release | code runner, learned motion |
 | Section 18 first runnable slice | Pass | `test_first_slice.py`, including real SIGKILL between commit and delivery |
 
@@ -46,7 +46,9 @@ the clock.
 - Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
-- A screen-reader pass and a formal accessibility audit.
+- A screen-reader pass. An automated WCAG 2.1 A/AA check (axe-core) of every screen passes in Chromium and
+  Firefox; automated checks catch only some problems.
+- Any provider against a real account.
 - Owner review of the character and room: given 2026-12-07 ("looks quite nice"); changes can follow docs/character-pipeline.md.
 
 ## Differences from the specification
@@ -58,7 +60,7 @@ the clock.
   unit) are not implemented.
 - Providers (docs/providers.md): creative work through three CLIs, chat through Claude Haiku (API) or a
   ChatGPT plan. Neither chat route has run against a real account. Not built: model-driven planning or
-  reflection, a local model, Gemini chat, and reading account allowance. Jobs record which context
-  categories left the machine in the audit table; the Activity tab does not show that yet.
+  reflection, a local model, Gemini chat, and reading account allowance. The Activity tab shows
+  which kinds of information, and how much, each cloud run was given.
 - Character meshes are rigid-weighted parts with blended fin tips; there are no foot IK or physics.
 - Language is rule-based: replies and writing are assembled from templates and real world events.

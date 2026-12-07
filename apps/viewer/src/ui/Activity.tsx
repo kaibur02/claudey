@@ -41,8 +41,12 @@ export function Activity({ version }: { version: number }) {
               <strong>{run.role.replace("_", " ")}</strong> · {run.reason}
               <small>
                 {new Date(run.at).toLocaleTimeString()} · {run.route} · {run.status} · {run.durationMs} ms ·
-                cost {run.usage.costSource === "local" ? "none (local)" : run.usage.costSource}
+                cost {run.usage.costSource === "local" ? "none (local)"
+                  : run.usage.costMicros === null ? "not reported" : `about $${(run.usage.costMicros / 1e6).toFixed(4)}`}
               </small>
+              {run.sent && (
+                <small>Sent: {run.sent.categories.map((c) => c.replaceAll("_", " ")).join(", ")} ({(run.sent.bytes / 1000).toFixed(1)} KB)</small>
+              )}
             </div>
           </li>
         ))}

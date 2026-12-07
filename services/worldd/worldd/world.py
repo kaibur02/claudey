@@ -929,7 +929,16 @@ class World:
         rows = self.store.all("SELECT * FROM runs ORDER BY rowid DESC LIMIT ?", (min(limit, 200),))
         return [{"id": r["id"], "role": r["role"], "route": r["route"], "reason": r["reason"], "status": r["status"],
                  "durationMs": r["duration_ms"], "usage": json.loads(r["usage"]),
-                 "settingsRevision": r["settings_rev"], "at": r["at"]} for r in rows]
+                 "settingsRevision": r["settings_rev"], "at": r["at"], "sent": self._sent(r["job_id"])} for r in rows]
+
+    def _sent(self, job_id: str | None) -> dict | None:
+        """What a cloud run was given: the kinds of information and how much, never the content."""
+        row = self.store.one("SELECT detail FROM audit WHERE kind='job.context' AND json_extract(detail,'$.jobId')=?",
+                             (job_id,)) if job_id else None
+        if not row:
+            return None
+        detail = json.loads(row["detail"])
+        return {"categories": detail["categories"], "bytes": detail["bytes"]}
 
     def housekeeping(self) -> None:
         epoch = self.store.meta("epoch")

@@ -210,7 +210,9 @@ def test_a_model_writes_the_words_and_learning_stays_local(make_world):
     assert replies(world) == ["Yay! More flowers it is."]
     assert world.memory.preferences().get("subject:flowers", 0) > 0
     assert world.broker.usage_window()["attempts"] == 0 and world.broker.usage_window()["chatCalls"] == 1
-    assert world.store.one("SELECT 1 FROM audit WHERE kind='job.context'")
+    shown = next(r["sent"] for r in world.runs(20) if r["route"] == "mock.chat")
+    assert shown["categories"] == ["conversation", "current_activity", "shared_memories"] and shown["bytes"] > 0
+    assert all(r["sent"] is None for r in world.runs(20) if r["route"] == "local.rules")
 
 
 def test_a_slow_model_gets_a_local_reply_and_its_late_answer_is_dropped(make_world):

@@ -56,6 +56,7 @@ nav button { border-color: transparent; background: transparent; }
 .bubble { max-width: 88%; padding: 0.55rem 0.85rem; border-radius: 18px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .bubble.creature { background: var(--paper); border: 2px solid var(--line); border-bottom-left-radius: 4px; align-self: flex-start; }
 .bubble.owner { background: #ffd9c6; border-bottom-right-radius: 4px; align-self: flex-end; }
+.bubble.owner small { color: #6b4234; }
 .chip { margin-top: 0.4rem; font-size: 0.82rem; }
 .composer { display: flex; gap: 8px; padding: 10px 12px; border-top: 2px solid var(--line); align-items: flex-end; }
 .composer textarea { flex: 1; resize: none; }

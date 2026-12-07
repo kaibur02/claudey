@@ -235,3 +235,40 @@ def test_hidden_tabs_release_presence(session, daemon):
     while daemon.api("GET", "/v1/world")[0]["observed"] and time.time() < deadline:
         time.sleep(0.5)
     assert not daemon.api("GET", "/v1/world")[0]["observed"]
+
+
+AXE = ROOT / "apps" / "viewer" / "node_modules" / "axe-core" / "axe.min.js"
+
+
+def violations(page) -> list[str]:
+    """Serious WCAG 2 A/AA problems on what is showing now."""
+    page.evaluate(AXE.read_text())
+    found = page.evaluate("""async () => (await axe.run(document, {
+        runOnly: {type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']}})).violations
+        .map(v => ({id: v.id, nodes: v.nodes.slice(0, 3).map(n => n.target.join(' '))}))""")
+    return [f"{v['id']}: {v['nodes']}" for v in found]
+
+
+def test_accessibility_of_every_screen(browser, daemon):
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    page = context.new_page()
+    page.goto(daemon.base)
+    sync_api.expect(page.get_by_label("Sign-in code")).to_be_visible()
+    problems = {"sign in": violations(page)}
+    sign_in(page, daemon)
+    page.get_by_label("Message Claudey").fill("hello")
+    page.get_by_role("button", name="Send").click()
+    sync_api.expect(page.locator(".bubble.creature").first).to_be_visible(timeout=20_000)
+    problems["inbox"] = violations(page)
+    for tab in ("Gallery", "Memories", "Activity"):
+        page.get_by_role("button", name=tab).click()
+        page.wait_for_timeout(700)
+        problems[tab.lower()] = violations(page)
+    page.get_by_role("button", name="Settings").click()
+    sync_api.expect(page.get_by_label("Talking to you")).to_be_attached()
+    for group in page.locator("details").all():
+        if group.get_attribute("open") is None:
+            group.locator("summary").click()
+    problems["settings"] = violations(page)
+    context.close()
+    assert {screen: found for screen, found in problems.items() if found} == {}
