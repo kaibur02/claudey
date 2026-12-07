@@ -1,0 +1,321 @@
+"""Cloud task adapters: the owner's official CLIs, run as bounded one-shot jobs for creative work.
+
+Nothing here runs until the owner qualifies a route with `claudey providers test <name>`. The record
+that command writes pins the binary and the account; if either changes, the route turns itself off.
+
+Each job gets an empty scratch directory, a minimal environment and as few tools as the CLI allows,
+and may only return a picture or a piece of text in a fixed shape. See docs/providers.md.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+from .broker import UNKNOWN_USAGE, Adapter, ProcessHandle
+
+COOLDOWN = timedelta(hours=1)  # after a quota or rate-limit answer
+MAX_SHAPES = MAX_STROKES = 64
+
+
+@dataclass(frozen=True)
+class Provider:
+    name: str  # what the owner types
+    route: str
+    colour: str  # which of his fins glows
+    label: str
+    binary: str  # the real program, never a shell dispatcher
+    account_env: str | None = None
+    caveat: str = ""
+
+
+PROVIDERS = {p.name: p for p in (
+    Provider("claude", "claude.task", "claude", "Claude", "/usr/lib/claude-code/claude", "CLAUDE_CONFIG_DIR"),
+    Provider("codex", "codex.task", "openai", "Codex", "/usr/lib/openai-codex/bin/codex", "CODEX_HOME"),
+    Provider("gemini", "antigravity.task", "gemini", "Gemini (Antigravity)", "/usr/bin/agy", None,
+             "Antigravity has no switch to remove its tools; it runs sandboxed and headless, where "
+             "anything needing permission is refused, but your own allow rules and plugins still load."),
+)}
+
+
+# --- what may be sent and what may come back --------------------------------------------------------
+
+def _object(properties: dict) -> dict:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+_POINTS = {"type": "array", "items": {"type": "array", "items": {"type": "number"}}}
+PAINT_SCHEMA = _object({
+    "shapes": {"type": "array", "items": _object({
+        "kind": {"type": "string", "enum": ["ellipse", "rect", "polygon"]}, "points": _POINTS,
+        "color": {"type": "string"}, "opacity": {"type": "number"}})},
+    "strokes": {"type": "array", "items": _object({
+        "points": _POINTS, "color": {"type": "string"}, "width": {"type": "number"},
+        "opacity": {"type": "number"}})},
+})
+WRITE_SCHEMA = _object({"text": {"type": "string"}})
+
+SYSTEM = ("You make one small piece of art for a gentle little robot pet called Claudey, who lives in a "
+          "cosy room. Answer only with the requested JSON. Do not use tools, read files or browse.")
+
+
+def schema_for(request: dict) -> dict:
+    return PAINT_SCHEMA if request["context"]["tool"] == "paint" else WRITE_SCHEMA
+
+
+def prompt_for(request: dict) -> str:
+    """Built only from the project's own title, subject and colours: no messages, memories or files."""
+    c = request["context"]
+    if c["tool"] == "paint":
+        return (f"Paint a picture titled \"{c['title']}\" (subject: {c.get('subject', 'anything')}).\n"
+                f"The canvas is 4:3, background {c.get('background', '#FFF6EA')}. Coordinates are 0..1, x right, y down.\n"
+                f"Suggested colours: {', '.join(c.get('palette', [])) or 'your choice'}. Colours are #RRGGBB.\n"
+                "Shapes are painted first, then strokes. For ellipse and rect give two points, opposite corners; "
+                "for polygon give 3 to 64 points. Use at most 40 shapes and 40 strokes. Stroke width is 0.002..0.05, "
+                "opacity 0..1. Compose it with care: layered, warm and charming.")
+    return (f"Write {c.get('kind', 'a short piece')} titled \"{c['title']}\", in Claudey's own voice: small, warm, "
+            "curious and honest. At most 120 words, plain text.")
+
+
+def _unit(value) -> float:
+    return min(1.0, max(0.0, float(value)))
+
+
+def actions_from(request: dict, answer: dict) -> list[dict]:
+    """Turn the model's answer into typed actions. Sizes are clamped here; Tools validates the rest."""
+    if request["context"]["tool"] != "paint":
+        return [{"type": "notebook.write", "args": {"text": str(answer["text"])[:4000]}}]
+
+    def points(item):
+        return [[_unit(x), _unit(y)] for x, y in item["points"][:64]]
+
+    shapes = [{"kind": s["kind"], "points": points(s), "color": s["color"], "opacity": _unit(s.get("opacity", 1))}
+              for s in answer.get("shapes", [])[:MAX_SHAPES]]
+    strokes = [{"points": points(s), "color": s["color"], "width": min(0.2, max(0.001, float(s.get("width", 0.01)))),
+                "opacity": _unit(s.get("opacity", 1))} for s in answer.get("strokes", [])[:MAX_STROKES]]
+    out = []
+    if shapes:
+        out.append({"type": "paint.add_shapes", "args": {"shapes": shapes}})
+    if strokes:
+        out.append({"type": "paint.add_strokes", "args": {"strokes": strokes}})
+    return out
+
+
+# --- command lines ----------------------------------------------------------------------------------
+
+def command(provider: Provider, binary: str, request: dict, scratch: Path) -> tuple[list[str], str]:
+    """argv and what goes to stdin."""
+    prompt, schema = prompt_for(request), json.dumps(schema_for(request))
+    if provider.name == "claude":
+        # Not --bare: that mode ignores subscription sign-in and would only accept an API key.
+        return ([binary, "-p", "--output-format", "json", "--json-schema", schema, "--system-prompt", SYSTEM,
+                 "--tools", "", "--safe-mode", "--strict-mcp-config", "--setting-sources", "",
+                 "--disable-slash-commands", "--no-session-persistence"], prompt)
+    if provider.name == "codex":
+        (scratch / "schema.json").write_text(schema)
+        argv = [binary, "-c", "check_for_update_on_startup=false", "-c", 'web_search="disabled"', "exec",
+                "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
+                "--sandbox", "read-only", "-C", str(scratch), "--json", "--output-schema", str(scratch / "schema.json")]
+        for feature in ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "computer_use", "browser_use",
+                        "image_generation", "memories", "multi_agent"):
+            argv += ["--disable", feature]
+        return argv + ["-"], f"{SYSTEM}\n\n{prompt}"
+    seconds = max(1, request["deadlineMs"] // 1000)
+    return ([binary, "--sandbox", "--disable-slash-commands", "--output-format", "json", "--json-schema", schema,
+             "--print-timeout", f"{seconds}s", "--print", f"{SYSTEM}\n\n{prompt}"], "")
+
+
+def environment(provider: Provider, account_home: str) -> dict[str, str]:
+    """A fresh environment: no API keys or other secrets from the daemon's own can leak in."""
+    env = {"PATH": "/usr/bin:/bin", "HOME": str(Path.home()), "LANG": os.environ.get("LANG", "C.UTF-8")}
+    for key in ("USER", "LOGNAME", "XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"):  # keyring access
+        if key in os.environ:
+            env[key] = os.environ[key]
+    if provider.account_env and account_home:
+        env[provider.account_env] = account_home
+    if provider.name == "claude":
+        env.update(DISABLE_UPDATES="1", DISABLE_INSTALLATION_CHECKS="1", CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1")
+    return env
+
+
+# --- reading the terminal result ----------------------------------------------------------------------
+
+def _usage(inputs=None, outputs=None, cost=None) -> dict:
+    usage = dict(UNKNOWN_USAGE)
+    if inputs is not None or outputs is not None:
+        usage.update(inputTokens=inputs, outputTokens=outputs, tokenSource="provider")
+    if cost is not None:  # an estimate of API-equivalent price, not a charge to the subscription
+        usage.update(costMicros=int(cost * 1_000_000), currency="USD", costSource="provider_estimate")
+    return usage
+
+
+def _failure_reason(text: str) -> str:
+    low = text.lower()
+    if any(k in low for k in ("rate limit", "usage limit", "quota", "429", "resource_exhausted")):
+        return "quota_exhausted"
+    if any(k in low for k in ("log in", "login", "logged in", "unauthorized", "401", "authenticat", "sign in")):
+        return "auth_expired"
+    return "upstream_error"
+
+
+def _json(text) -> dict:
+    if isinstance(text, dict):
+        return text
+    text = str(text).strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1].rsplit("```", 1)[0]
+    value = json.loads(text)
+    if not isinstance(value, dict):
+        raise ValueError("not an object")
+    return value
+
+
+def parse(provider: Provider, stdout: str, stderr: str, code: int) -> tuple[dict | None, dict, str | None]:
+    """(answer, usage, failure reason). Usage is read from the terminal record once."""
+    usage = dict(UNKNOWN_USAGE)
+    try:
+        if provider.name == "codex":
+            events = [json.loads(line) for line in stdout.splitlines() if line.startswith("{")]
+            for event in events:
+                if event.get("type") == "turn.completed":
+                    u = event.get("usage") or {}
+                    usage = _usage(u.get("input_tokens"), u.get("output_tokens"))
+            failed = [e for e in events if e.get("type") in ("turn.failed", "error")]
+            messages = [e["item"]["text"] for e in events
+                        if e.get("type") == "item.completed" and e.get("item", {}).get("type") == "agent_message"]
+            if code != 0 or not messages:
+                return None, usage, _failure_reason(" ".join(str(e.get("message") or e.get("error") or "") for e in failed) + stderr)
+            return _json(messages[-1]), usage, None
+        record = _json(stdout)
+        u = record.get("usage") or {}
+        usage = _usage(u.get("input_tokens"), u.get("output_tokens"), record.get("total_cost_usd"))
+        status = str(record.get("status", "")).lower()
+        if code != 0 or record.get("is_error") or status in ("error", "failed"):
+            # Only the message fields: ids and counters elsewhere in the record could look like "429".
+            said = " ".join(str(record.get(k) or "") for k in ("result", "error", "api_error", "api_error_status", "response"))
+            return None, usage, _failure_reason(f"{said} {stderr}")
+        for key in ("structured_output", "result", "response"):
+            if record.get(key):
+                return _json(record[key]), usage, None
+        return None, usage, "malformed_output"
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        return None, usage, _failure_reason(stderr) if code != 0 else "malformed_output"
+
+
+# --- qualification ------------------------------------------------------------------------------------
+
+def account_home(provider: Provider) -> str:
+    """Where Omarchy's account switcher currently points for this CLI ('' means the CLI's default)."""
+    tool = shutil.which("omarchy-agent-account-home")
+    if not tool or not provider.account_env:
+        return ""
+    done = subprocess.run([tool, provider.name], capture_output=True, text=True, timeout=10)
+    return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def account_selection(provider: Provider) -> str:
+    """Changes when the owner switches account, so the route can ask to be checked again."""
+    state = Path(os.environ.get("XDG_STATE_HOME", Path.home() / ".local/state"))
+    try:
+        doc = json.loads((state / "omarchy/agents/accounts" / f"{provider.name}.json").read_text())
+        return f"{doc.get('active')}/{doc.get('seated')}"
+    except (OSError, ValueError, AttributeError):
+        return ""
+
+
+def fingerprint(binary: str) -> str | None:
+    try:
+        info = os.stat(binary)
+    except OSError:
+        return None
+    return f"{os.path.realpath(binary)}:{info.st_size}:{info.st_mtime_ns}"
+
+
+class Registry:
+    """<data>/providers.json: which routes the owner qualified, and against what."""
+
+    def __init__(self, home: Path) -> None:
+        self.path = Path(home) / "providers.json"
+
+    def load(self) -> dict:
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError):
+            return {}
+
+    def save(self, name: str, record: dict | None) -> None:
+        doc = self.load()
+        doc.pop(name, None)
+        if record is not None:
+            doc[name] = record
+        temp = self.path.with_suffix(".new")
+        fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as out:
+            json.dump(doc, out, indent=1)
+        os.replace(temp, self.path)
+
+    def status(self, provider: Provider) -> str:
+        record = self.load().get(provider.name)
+        if not record:
+            return "not_set_up"
+        if record.get("fingerprint") != fingerprint(record.get("binary", "")):
+            return "version_changed"
+        if record.get("account") != account_selection(provider):
+            return "account_changed"
+        if record.get("authExpired"):
+            return "auth_expired"
+        until = record.get("cooldownUntil")
+        if until and datetime.now(timezone.utc) < datetime.fromisoformat(until):
+            return "quota_exhausted"
+        return "ok"
+
+    def note_failure(self, provider: Provider, reason: str) -> None:
+        record = self.load().get(provider.name)
+        if not record or reason not in ("quota_exhausted", "auth_expired"):
+            return
+        if reason == "auth_expired":
+            record["authExpired"] = True
+        else:
+            record["cooldownUntil"] = (datetime.now(timezone.utc) + COOLDOWN).isoformat()
+        self.save(provider.name, record)
+
+
+def run(provider: Provider, binary: str, home: str, request: dict, on_failure=lambda reason: None) -> ProcessHandle:
+    scratch = Path(tempfile.mkdtemp(prefix="claudey-job-"))
+    argv, stdin = command(provider, binary, request, scratch)
+
+    def finish(stdout: str, stderr: str, code: int) -> dict:
+        answer, usage, reason = parse(provider, stdout, stderr, code)
+        if reason is None:
+            try:
+                actions = actions_from(request, answer)
+                return {"status": "succeeded", "actions": actions, "usage": usage}
+            except (ValueError, KeyError, TypeError, AttributeError):
+                reason = "malformed_output"
+        on_failure(reason)
+        return {"status": "failed", "reason": reason, "usage": usage}
+
+    return ProcessHandle(argv, stdin=stdin, env=environment(provider, home), cwd=scratch, parse=finish,
+                         cleanup=lambda: shutil.rmtree(scratch, ignore_errors=True))
+
+
+def adapters(home: Path | None) -> list[Adapter]:
+    registry = Registry(home) if home else None
+    out = []
+    for provider in PROVIDERS.values():
+        def status(provider=provider):
+            return registry.status(provider) if registry else "not_set_up"
+
+        def launch(request, provider=provider):
+            record = registry.load()[provider.name]
+            return run(provider, record["binary"], record["accountHome"], request,
+                       lambda reason: registry.note_failure(provider, reason))
+
+        out.append(Adapter(provider.route, provider.colour, "task", ("creative_design",), provider.label,
+                           "subscription", False, launch=launch, status=status))
+    return out

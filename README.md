@@ -2,7 +2,7 @@
 
 A small robot pet who lives in a room on your PC. He chooses things to do, paints and writes with his
 own little apps, remembers what happened, and leaves things for you to find. The daemon keeps him going
-while the browser is closed. This release is fully offline: no AI provider is contacted.
+while the browser is closed. It works fully offline. Cloud providers are optional, off until you check them, and used only for pictures and pages.
 
 ## Use it
 
@@ -66,6 +66,10 @@ daemon's Host, Origin and content security checks expect one local origin.
 
 - [Renovating, expanding, going outdoors](docs/extending-the-world.md)
 - [Adjusting or replacing the character](docs/character-pipeline.md)
+
+## Cloud providers (optional, off by default)
+
+See [docs/providers.md](docs/providers.md).
 
 ## Layout
 

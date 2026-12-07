@@ -19,7 +19,8 @@ Run everything with `ops/check.sh`. Tests are named by story ID.
 | S08 inspect and interrupt | Pass | `test_s08_*`; Stop reaps a real worker process group and stays latched on the real service |
 | S09 ownership: backup, restore, forget | Pass | `test_s09_*`, `test_ownership.py` |
 | S10 tools stay in his world | Pass | `test_s10_*`; browser run shows no CSP or script errors |
-| S11–S13 | Not in this release | cloud adapters, code runner, learned motion |
+| S11 provider adapters | **Built, not qualified** | `test_providers.py` with stand-in programs; real programs checked for flags and error format with no account and no network. Each route needs the owner's `claudey providers test` |
+| S12–S13 | Not in this release | code runner, learned motion |
 | Section 18 first runnable slice | Pass | `test_first_slice.py`, including real SIGKILL between commit and delivery |
 
 ## Performance (targets from section 13)
@@ -54,8 +55,9 @@ the clock.
 - Sign-in uses a desktop notification (or `claudey code`) to show the one-time code; there is no code in any URL.
 - Room décor is fixed apart from the framed painting; owner-placed props are not implemented.
 - Desktop notifications for notes, CPU/memory budgets in the settings panel (they are fixed in the service
-  unit) and per-route context-category display are not implemented. The last belongs with provider adapters.
-- The three provider routes are listed but unavailable. Their adapters, qualification and per-attempt
-  context audit are milestone M3.
+  unit) are not implemented.
+- Provider routes (docs/providers.md) cover creative work only. Not built: model-driven chat, planning or
+  reflection, a local model, a paid API route, and reading account allowance. Jobs record which context
+  categories left the machine in the audit table; the Activity tab does not show that yet.
 - Character meshes are rigid-weighted parts with blended fin tips; there are no foot IK or physics.
 - Language is rule-based: replies and writing are assembled from templates and real world events.

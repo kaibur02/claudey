@@ -78,12 +78,19 @@ def main(argv: list[str] | None = None) -> int:
                        ("stop", "emergency stop (latched)"), ("reset-stop", "release the stop latch into Paused"),
                        ("backup", "make a verified backup")):
         sub.add_parser(name, help=text)
+    cloud = sub.add_parser("providers", help="list, check or switch off cloud providers")
+    cloud.add_argument("action", nargs="?", choices=("list", "test", "off"), default="list")
+    cloud.add_argument("name", nargs="?", choices=("claude", "codex", "gemini"))
     restore = sub.add_parser("restore", help="restore a backup into a new empty profile (use --home)")
     restore.add_argument("source", type=Path)
     args = parser.parse_args(argv)
 
     if args.command == "serve":
         return serve(args)
+    if args.command == "providers":
+        from . import qualify
+
+        return qualify.main(args.home, args.action, args.name)
     if args.command == "restore":
         from . import backup
         from .errors import WorldError

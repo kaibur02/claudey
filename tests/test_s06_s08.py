@@ -34,11 +34,11 @@ def test_s06_route_change_applies_to_the_next_dispatch_with_the_new_revision(mak
     run_until(world, lambda: launched, limit=60)
     assert world.store.one("SELECT settings_rev FROM jobs")["settings_rev"] == revision
     assert world.pose()["activeRoute"] == "claude"
-    cursor = world.project()["cursor"]
     patch(world, {"routes": {"creative_design": "local.rules"}})  # a route change lets the job finish
     launched[0].succeed()
     run(world, 1)
-    assert world.project(project)["cursor"] == cursor + 1
+    finished = world.project(project)
+    assert finished["cursor"] == finished["steps"]  # the delegated answer completes the piece
     assert world.creature["id"] == identity
     assert world.runs(1)[0]["route"] == "mock.task" and world.runs(1)[0]["status"] == "succeeded"
 
@@ -49,9 +49,8 @@ def test_s06_caps_deny_reservations_and_work_carries_on_locally(make_world):
     patch(world, {"limits": {"maxCloudAttempts": 1}})
     run_until(world, lambda: launched, limit=60)
     launched[0].succeed()
-    run(world, 40)
+    run_until(world, lambda: any("cap_attempts" in r["reason"] for r in world.runs(20)))
     assert len(launched) == 1 and ledger(world) == 1
-    assert any("cap_attempts" in r["reason"] for r in world.runs(20))
 
 
 def test_s06_admission_one_slot_two_contenders_and_uncertain_keeps_it(make_world):
@@ -91,7 +90,7 @@ def test_s07_fresh_install_makes_zero_provider_calls(world):
     assert ledger(world) == 0 and {r["route"] for r in world.runs(200)} == {"local.rules"}
     cloud = [p for p in world.broker.describe() if p["id"] != "local.rules"]
     assert cloud and not any(p["available"] for p in cloud)
-    assert all(a.launch is None for a in world.broker.adapters.values())
+    assert all(a.status() == "not_set_up" for a in world.broker.adapters.values() if a.id != "local.rules")
 
 
 @pytest.mark.parametrize("state", ["auth_expired", "quota_exhausted"])

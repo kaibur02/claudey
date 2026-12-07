@@ -118,6 +118,7 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
         </fieldset>
         <fieldset>
           <legend>Thinking: which model does what</legend>
+          <p className="hint">Cloud routes only make pictures and pages. A job sends the project’s title, subject and colours, never your messages or memories.</p>
           <ul className="providers">
             {doc.providers.map((p) => (
               <li key={p.id}><i className={`dot ${p.provider}`} /><strong>{p.label}</strong>
@@ -129,7 +130,7 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
               <select value={draft.routes[role]} onChange={(e) => set(`routes.${role}`, e.target.value)}>
                 {doc.providers.map((p) => (
                   <option key={p.id} value={p.id} disabled={!p.available || !p.roles.includes(role)}>
-                    {p.label}{p.available ? "" : " (not available yet)"}
+                    {p.label}{p.available ? "" : " (not set up)"}
                   </option>
                 ))}
               </select>
@@ -144,8 +145,8 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
           {number("limits.maxConcurrentCloud", "Jobs at once", draft.limits.maxConcurrentCloud, 0, 4)}
           {number("limits.maxWorkerMsPerWindow", "Run time per window (seconds)", draft.limits.maxWorkerMsPerWindow, 0, 86400, 1000)}
           {number("limits.attemptTimeoutMs", "Give up after (seconds)", draft.limits.attemptTimeoutMs, 1, 600, 1000)}
-          {check("limits.strict", "Strict: only routes with hard limits", draft.limits.strict)}
-          {check("allowPaidFallback", "Allow paid API use (no paid route in this release)", draft.allowPaidFallback, true)}
+          {check("limits.strict", "Strict: only routes with hard limits (blocks cloud subscriptions)", draft.limits.strict)}
+          {check("allowPaidFallback", "Allow paid API use (no paid route exists)", draft.allowPaidFallback, true)}
         </fieldset>
       </div>
       <div className="bar">

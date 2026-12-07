@@ -18,7 +18,7 @@ from pathlib import Path
 from . import art, characters, dialogue, room, writing
 from .actions import Tools
 from .artifacts import Blobs
-from .broker import LOCAL, Adapter, Broker
+from .broker import LOCAL, Adapter, Broker, default_adapters
 from .clock import Clock, iso, parse
 from .db import Store, dumps, new_id
 from .errors import WorldError
@@ -56,7 +56,7 @@ class World:
         self.tools = Tools(self.store, self.blobs)
         self.settings = SettingsStore(self.store)
         self.memory = Memory(self.store)
-        self.broker = Broker(self.store, self.settings, adapters)
+        self.broker = Broker(self.store, self.settings, adapters or default_adapters(self.home))
         self.presence = Presence(self.clock)
         self.seed = int(self.store.meta("seed"))
         self.state = json.loads(self.store.one("SELECT doc FROM world_state")["doc"])
@@ -486,7 +486,9 @@ class World:
             self._complete(project)
             return
         adapter, fallback = self.broker.resolve("creative_design")
-        if adapter.id != LOCAL and project["cursor"] > 0 and self._delegate(adapter, project):
+        # One delegated job per project at most: it finishes the piece, or local rules carry on.
+        if (adapter.id != LOCAL and project["cursor"] > 0 and self._may_delegate(project)
+                and self._delegate(adapter, project)):
             return
         self._local_step(project, fallback)
 
@@ -500,6 +502,13 @@ class World:
         def after(tx, result):
             tx.execute("UPDATE projects SET cursor=cursor+1, attempts=0, artifact_id=?, updated_at=? WHERE id=?",
                        (result["artifactId"], self.clock.iso(), project["id"]))
+        return after
+
+    def _finish_plan(self, project: dict):
+        """A delegated answer is the whole piece, so no local steps are painted over it."""
+        def after(tx, result):
+            tx.execute("UPDATE projects SET cursor=?, attempts=0, artifact_id=?, updated_at=? WHERE id=?",
+                       (project["steps"], result["artifactId"], self.clock.iso(), project["id"]))
         return after
 
     def _local_step(self, project: dict, fallback: str | None) -> None:
@@ -535,6 +544,26 @@ class World:
         if attempts >= MAX_STEP_ATTEMPTS:
             self._finish_pose()
 
+    def _may_delegate(self, project: dict) -> bool:
+        if self.store.one("SELECT 1 FROM jobs WHERE project_id=?", (project["id"],)):
+            return False
+        # A private page, and anything about it, never leaves the machine.
+        return not self.store.one("SELECT 1 FROM artifacts WHERE id=? AND visibility='private'", (project["artifactId"],))
+
+    def _context_for(self, project: dict) -> dict:
+        """Everything about a project that may be sent out. No messages, memories or file contents."""
+        context = {"tool": project["tool"], "title": project["title"],
+                   "step": project["plan"][project["cursor"]]["label"]}
+        if project["tool"] == "paint":
+            colours = [item["color"] for step in project["plan"] for key in ("shapes", "strokes")
+                       for item in step["args"].get(key, [])]
+            context.update(subject=art.SUBJECTS.get(project["subject"], project["subject"]),
+                           background=project["plan"][0]["args"].get("background", "#FFF6EA"),
+                           palette=list(dict.fromkeys(colours))[:6])
+        else:
+            context["kind"] = writing.KINDS.get(project["subject"], "a short piece")
+        return context
+
     def _delegate(self, adapter: Adapter, project: dict) -> bool:
         """Ask an eligible external adapter for the next actions. Falls back to local rules when refused."""
         allowed = (["paint.add_strokes", "paint.add_shapes", "paint.add_layer"] if project["tool"] == "paint"
@@ -547,10 +576,13 @@ class World:
             self._local_step(project, exc.code)
             return True
         # Only allowlisted, non-private context leaves the daemon.
+        context = self._context_for(project)
+        with self.store.write() as tx:
+            tx.audit("job.context", {"jobId": job["jobId"], "route": adapter.id, "categories": sorted(context),
+                                     "bytes": len(dumps(context).encode())})
         self.broker.start(job, {"schemaVersion": 1, "role": "creative_design", "projectId": project["id"],
                                 "deadlineMs": job["deadlineMs"], "allowedActions": allowed,
-                                "context": {"tool": project["tool"], "title": project["title"],
-                                            "step": project["plan"][project["cursor"]]["label"]}})
+                                "context": context})
         self._status(f"thinking about “{project['title']}” with {adapter.label}")
         return True
 
@@ -582,7 +614,7 @@ class World:
                     {"type": item.get("type"), "args": item.get("args"), "actionId": f"{job['attemptId']}:{index}",
                      "targetId": job["targetId"], "expectedRevision": revision},
                     project_id=project["id"], allowed=allowed, provenance=job["route"], guard=guard,
-                    after=self._advance_cursor(project) if index == 0 else None)
+                    after=self._finish_plan(project) if index == 0 else None)
                 revision = committed["version"]
         self._after_step(project, committed, "applied a suggestion")
 

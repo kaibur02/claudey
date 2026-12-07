@@ -1,7 +1,7 @@
 """Routes, admission control and the job ledger.
 
-This release ships one real route, local.rules. The cloud routes are declared but unavailable, so no
-provider is ever contacted. The ledger, limits and fencing are real and are exercised by mock adapters.
+local.rules is the default. The cloud routes (providers.py) stay off until the owner qualifies them
+and raises the cloud limits above zero.
 """
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ import json
 import os
 import signal
 import subprocess
+import tempfile
 from dataclasses import dataclass, field
 from datetime import timedelta
+from pathlib import Path
 from typing import Callable
 
 from .clock import iso, parse
@@ -49,32 +51,49 @@ class Handle:
 
 
 class ProcessHandle(Handle):
-    """A worker in its own process group that prints one JSON result. Cancel reaps the whole group."""
+    """A worker in its own process group. Cancel reaps the whole group.
 
-    def __init__(self, argv: list[str], request: dict) -> None:
-        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                        stderr=subprocess.DEVNULL, start_new_session=True,
-                                        env={"PATH": "/usr/bin:/bin"})
-        self.process.stdin.write(dumps(request).encode())
-        self.process.stdin.close()
-        os.set_blocking(self.process.stdout.fileno(), False)
-        self._output = b""
+    Output goes to unlinked temporary files, so a chatty worker cannot deadlock on a full pipe. By
+    default the request is sent as JSON and one JSON result is expected back; `parse` replaces that.
+    """
+
+    LIMIT = 1_000_000
+
+    def __init__(self, argv: list[str], request: dict | None = None, *, stdin: str | None = None,
+                 env: dict | None = None, cwd: Path | None = None,
+                 parse: Callable[[str, str, int], dict] | None = None,
+                 cleanup: Callable[[], None] = lambda: None) -> None:
+        self._parse, self._cleanup = parse or _plain_result, cleanup
+        self._out, self._err = tempfile.TemporaryFile(), tempfile.TemporaryFile()
+        feed = tempfile.TemporaryFile()
+        feed.write((dumps(request) if stdin is None else stdin).encode())
+        feed.seek(0)
+        try:
+            self.process = subprocess.Popen(argv, stdin=feed, stdout=self._out, stderr=self._err, cwd=cwd,
+                                            start_new_session=True, env=env or {"PATH": "/usr/bin:/bin"})
+        except OSError:
+            cleanup()
+            raise
+        finally:
+            feed.close()
+
+    def _size(self) -> int:
+        return max(os.fstat(f.fileno()).st_size for f in (self._out, self._err))
+
+    def _read(self, stream) -> str:
+        stream.seek(0)
+        return stream.read(self.LIMIT).decode(errors="replace")
 
     def poll(self) -> dict | None:
-        chunk = self.process.stdout.read()
-        if chunk:
-            self._output += chunk
-        if len(self._output) > 1_000_000:
+        if self._size() > self.LIMIT:
             self.cancel()
             return {"status": "failed", "reason": "output_too_large"}
-        if self.process.poll() is None:
+        code = self.process.poll()
+        if code is None:
             return None
-        self._output += self.process.stdout.read() or b""
-        try:
-            result = json.loads(self._output)
-            return result if isinstance(result, dict) else {"status": "failed", "reason": "malformed_output"}
-        except ValueError:
-            return {"status": "failed", "reason": "malformed_output"}
+        result = self._parse(self._read(self._out), self._read(self._err), code)
+        self._cleanup()
+        return result
 
     def cancel(self) -> None:
         try:
@@ -82,16 +101,28 @@ class ProcessHandle(Handle):
         except ProcessLookupError:
             pass
         self.process.wait(timeout=5)
+        self._cleanup()
 
 
-def default_adapters() -> list[Adapter]:
-    later = "Not part of this release. Nothing is sent to this provider."
-    return [
-        Adapter(LOCAL, "local", "inference", ROLES, "Local rules (offline)"),
-        Adapter("claude.task", "claude", "task", ("creative_design",), "Claude", "subscription", False, later),
-        Adapter("codex.task", "openai", "task", ("creative_design",), "Codex", "subscription", False, later),
-        Adapter("antigravity.task", "gemini", "task", ("creative_design",), "Gemini (Antigravity)", "subscription", False, later),
-    ]
+def _plain_result(stdout: str, stderr: str, code: int) -> dict:
+    try:
+        result = json.loads(stdout)
+        return result if isinstance(result, dict) else {"status": "failed", "reason": "malformed_output"}
+    except ValueError:
+        return {"status": "failed", "reason": "malformed_output"}
+
+
+REASONS = {"not_set_up": "Not set up. Run: claudey providers test <name>",
+           "version_changed": "The program was updated since you checked it. Run the test again.",
+           "account_changed": "You switched accounts since you checked it. Run the test again.",
+           "auth_expired": "Signed out. Sign in with the provider's own program, then run the test again.",
+           "quota_exhausted": "Usage limit reached. Trying again later."}
+
+
+def default_adapters(home: Path | None = None) -> list[Adapter]:
+    from . import providers  # providers builds on this module
+
+    return [Adapter(LOCAL, "local", "inference", ROLES, "Local rules (offline)"), *providers.adapters(home)]
 
 
 class Broker:
@@ -289,7 +320,11 @@ class Broker:
         return None
 
     def describe(self) -> list[dict]:
-        return [{"id": a.id, "label": a.label, "provider": a.provider, "kind": a.kind, "roles": list(a.roles),
-                 "billing": a.billing, "available": not a.unavailable, "reason": a.unavailable,
-                 "allowance": {"status": "not_applicable" if a.id == LOCAL else "unavailable", "asOf": None}}
-                for a in self.adapters.values()]
+        out = []
+        for a in self.adapters.values():
+            state = "ok" if a.id == LOCAL else a.status()
+            reason = a.unavailable or (None if state == "ok" else REASONS.get(state, state))
+            out.append({"id": a.id, "label": a.label, "provider": a.provider, "kind": a.kind, "roles": list(a.roles),
+                        "billing": a.billing, "available": reason is None, "reason": reason,
+                        "allowance": {"status": "not_applicable" if a.id == LOCAL else "unavailable", "asOf": None}})
+        return out
