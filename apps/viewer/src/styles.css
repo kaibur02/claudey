@@ -9,13 +9,13 @@ h1, h2, h3, p { margin: 0; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button, .button {
   background: var(--paper); border: 2px solid var(--line); border-radius: 999px; padding: 0.3rem 0.85rem;
-  font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block;
+  font-weight: 700; cursor: pointer; text-decoration: none; display: inline-block; color: var(--ink);
 }
 button:hover:not(:disabled), a.button:hover { border-color: var(--coral); }
 button:disabled, .button.disabled { opacity: 0.5; cursor: default; pointer-events: none; }
 button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: var(--cream); }
 .primary { background: var(--coral); border-color: var(--coral); }
-.danger { color: var(--coral-deep); border-color: #f2b9a3; }
+button.danger { color: var(--coral-deep); border-color: #f2b9a3; }
 :focus-visible { outline: 3px solid #5b73d6; outline-offset: 2px; }
 input[type="text"], input[type="search"], input:not([type]), input[type="number"], select, textarea {
   background: var(--paper); border: 2px solid var(--line); border-radius: 12px; padding: 0.35rem 0.6rem;

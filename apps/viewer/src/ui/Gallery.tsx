@@ -40,8 +40,8 @@ export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem
       )}
       <footer>
         <small>
-          {artifact.inProgress ? "Still working on it · " : ""}revision {revision} · made by {artifact.provenance} · latest
-          sha256 <code title={artifact.digest}>{artifact.digest.slice(0, 12)}</code>
+          {artifact.inProgress ? "Still working on it · " : ""}revision {revision} · made by {artifact.provenance} ·
+          newest file sha256 <code title={artifact.digest}>{artifact.digest.slice(0, 12)}</code>
         </small>
         <span>
           {artifact.kind === "drawing" && <a className="button primary" href={`${base}?format=png&revision=${revision}`} download>Save PNG</a>}

@@ -1,0 +1,53 @@
+# Acceptance report: local MVP (M0–M2)
+
+Version 0.1.0, 7 December 2026. Reference machine: Ryzen 5 5600X, 32 GB, Radeon RX 9070 XT, Omarchy,
+Python 3.14, Chromium 158, Playwright Firefox.
+
+Run everything with `ops/check.sh`. Tests are named by story ID.
+
+## Stories
+
+| Story | Result | Evidence |
+|---|---|---|
+| S01 close and return | Pass (simulated 30 min) | `test_s01_*`; one greeting across three tabs; hidden, abrupt close and suspend release presence |
+| S02 same world after restart | Pass | `test_s02_*`; real `systemctl --user restart` kept identity, project step, artwork and tick count |
+| S03 expressive character | Pass, **art awaiting owner sign-off** | `test_s03_*`, rig lint in `test_assets_and_contracts.py`, `assets/character/previews/` |
+| S04 chooses and makes things | Pass | `test_s04_*`, `test_first_slice.py` |
+| S05 typed messages | Pass | `test_s05_*` (API and browser) |
+| S06 live settings and budgets | Pass with mock adapter | `test_s06_*` |
+| S07 network and billing control | Pass | `test_s07_*`; no adapter in this release can launch anything |
+| S08 inspect and interrupt | Pass | `test_s08_*`; Stop reaps a real worker process group and stays latched on the real service |
+| S09 ownership: backup, restore, forget | Pass | `test_s09_*`, `test_ownership.py` |
+| S10 tools stay in his world | Pass | `test_s10_*`; browser run shows no CSP or script errors |
+| S11–S13 | Not in this release | cloud adapters, code runner, learned motion |
+| Section 18 first runnable slice | Pass | `test_first_slice.py`, including real SIGKILL between commit and delivery |
+
+## Performance (targets from section 13)
+
+| Measure | Result | Target |
+|---|---|---|
+| First usable view, running service, p95 of 20 | 0.17 s | < 3 s |
+| Frame rate, 1920×1080, headless Chromium on the GPU | 60 fps (p99 frame 16.8 ms) | ≥ 30 fps |
+| Command acknowledged on screen, p95 of 20 | 64 ms | < 250 ms |
+| SOAK |
+
+## Not yet verified
+
+- 24-hour soak with disconnects, upgrade and backup.
+- Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
+- Power-loss test on the data filesystem.
+- Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
+- A screen-reader pass and a formal accessibility audit.
+- Owner sign-off on the character, colours and room.
+
+## Differences from the specification
+
+- The durable `events` table is the outbox; consumers keep an `(epoch, seq)` cursor.
+- Sign-in uses a desktop notification (or `claudey code`) to show the one-time code; there is no code in any URL.
+- Room décor is fixed apart from the framed painting; owner-placed props are not implemented.
+- Desktop notifications for notes, CPU/memory budgets in the settings panel (they are fixed in the service
+  unit) and per-route context-category display are not implemented. The last belongs with provider adapters.
+- The three provider routes are listed but unavailable. Their adapters, qualification and per-attempt
+  context audit are milestone M3.
+- Character meshes are rigid-weighted parts with blended fin tips; there are no foot IK or physics.
+- Language is rule-based: replies and writing are assembled from templates and real world events.
