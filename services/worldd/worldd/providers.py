@@ -86,18 +86,39 @@ def _unit(value) -> float:
     return min(1.0, max(0.0, float(value)))
 
 
+def _colour(value: str) -> str:
+    text = value.strip().lstrip("#")
+    if len(text) == 3:
+        text = "".join(c * 2 for c in text)
+    if len(text) != 6:
+        raise ValueError("not a colour")
+    int(text, 16)
+    return f"#{text}"
+
+
 def actions_from(request: dict, answer: dict) -> list[dict]:
     """Turn the model's answer into typed actions. Sizes are clamped here; Tools validates the rest."""
     if request["context"]["tool"] != "paint":
         return [{"type": "notebook.write", "args": {"text": str(answer["text"])[:4000]}}]
 
-    def points(item):
-        return [[_unit(x), _unit(y)] for x, y in item["points"][:64]]
+    def tidy(items, minimum, make):
+        """Keep what is usable: one sloppy item should not throw away the whole picture."""
+        kept = []
+        for item in items:
+            try:
+                points = [[_unit(x), _unit(y)] for x, y in item["points"][:200]]
+                if len(points) >= minimum(item):
+                    kept.append(make(item, points, _colour(item["color"]), _unit(item.get("opacity", 1))))
+            except (ValueError, KeyError, TypeError, AttributeError):
+                continue
+        return kept
 
-    shapes = [{"kind": s["kind"], "points": points(s), "color": s["color"], "opacity": _unit(s.get("opacity", 1))}
-              for s in answer.get("shapes", [])[:MAX_SHAPES]]
-    strokes = [{"points": points(s), "color": s["color"], "width": min(0.2, max(0.001, float(s.get("width", 0.01)))),
-                "opacity": _unit(s.get("opacity", 1))} for s in answer.get("strokes", [])[:MAX_STROKES]]
+    shapes = tidy(answer.get("shapes", []), lambda s: {"ellipse": 2, "rect": 2, "polygon": 3}[s["kind"]],
+                  lambda s, points, colour, opacity: {"kind": s["kind"], "points": points[:64], "color": colour,
+                                                      "opacity": opacity})[:MAX_SHAPES]
+    strokes = tidy(answer.get("strokes", []), lambda s: 1,
+                   lambda s, points, colour, opacity: {"points": points, "color": colour, "opacity": opacity,
+                                                       "width": min(0.2, max(0.001, float(s.get("width", 0.01))))})[:MAX_STROKES]
     out = []
     if shapes:
         out.append({"type": "paint.add_shapes", "args": {"shapes": shapes}})
@@ -122,7 +143,8 @@ def command(provider: Provider, binary: str, request: dict, scratch: Path) -> tu
                 "--ephemeral", "--ignore-user-config", "--ignore-rules", "--skip-git-repo-check",
                 "--sandbox", "read-only", "-C", str(scratch), "--json", "--output-schema", str(scratch / "schema.json")]
         for feature in ("shell_tool", "unified_exec", "apps", "plugins", "hooks", "computer_use", "browser_use",
-                        "image_generation", "memories", "multi_agent"):
+                        "image_generation", "memories", "multi_agent",
+                        "daemon_auto_start", "daemon_updates"):  # nothing may outlive the job
             argv += ["--disable", feature]
         return argv + ["-"], f"{SYSTEM}\n\n{prompt}"
     seconds = max(1, request["deadlineMs"] // 1000)
@@ -208,6 +230,26 @@ def parse(provider: Provider, stdout: str, stderr: str, code: int) -> tuple[dict
 
 
 # --- qualification ------------------------------------------------------------------------------------
+
+def sign_in(provider: Provider, binary: str, home: str) -> tuple[bool | None, str]:
+    """How the program says it is signed in: (True = subscription, False = refuse, None = cannot tell).
+
+    A stored API key would bill per request whatever the account's overage setting says.
+    """
+    argv = {"claude": [binary, "auth", "status", "--json"], "codex": [binary, "login", "status"]}.get(provider.name)
+    if argv is None:
+        return None, "Antigravity offers no command to confirm how it is signed in."
+    done = subprocess.run(argv, capture_output=True, text=True, timeout=30, env=environment(provider, home))
+    if provider.name == "codex":
+        said = next((line for line in (done.stdout + done.stderr).splitlines() if "logged in" in line.lower()), "unknown")
+        return said.strip() == "Logged in using ChatGPT", said.split(" - ")[0].strip()
+    try:
+        doc = json.loads(done.stdout)
+        method, plan = doc.get("authMethod"), doc.get("subscriptionType") or "plan not stated"
+        good = bool(doc.get("loggedIn")) and method == "claude.ai" and doc.get("apiProvider") == "firstParty"
+        return good, f"signed in by {method} ({plan})"
+    except (ValueError, AttributeError):
+        return False, "sign-in status could not be read"
 
 def account_home(provider: Provider) -> str:
     """Where Omarchy's account switcher currently points for this CLI ('' means the CLI's default)."""

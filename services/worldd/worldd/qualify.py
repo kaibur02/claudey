@@ -3,15 +3,18 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from . import providers
+from .contracts import ACTION_ARGS
 
 TIMEOUT_S = 90
 SMOKE = {"schemaVersion": 1, "role": "creative_design", "deadlineMs": TIMEOUT_S * 1000,
-         "context": {"tool": "notebook", "title": "Morning light", "kind": "a small poem"}}
+         "context": {"tool": "paint", "title": "Morning Hill", "subject": "hills", "background": "#CFE8F4",
+                     "palette": ["#8FC1A0", "#FFD27D", "#FF9E77"]}}
 
 
 def main(home: Path, action: str, name: str | None, ask=input, say=print) -> int:
@@ -32,6 +35,9 @@ def main(home: Path, action: str, name: str | None, ask=input, say=print) -> int
         say(f"{provider.label} is off. Nothing further will be sent to it.")
         return 0
 
+    if ask is input and not sys.stdin.isatty():
+        say("This asks you two questions: run it in a terminal.")
+        return 2
     binary = provider.binary
     if not providers.fingerprint(binary):
         say(f"{binary} is not installed.")
@@ -41,6 +47,13 @@ def main(home: Path, action: str, name: str | None, ask=input, say=print) -> int
     account = providers.account_home(provider)
     say(f"{provider.label}: {binary} ({version})")
     say(f"Account: {account or 'the default sign-in of that program'}")
+    subscription, how = providers.sign_in(provider, binary, account)
+    say(f"Sign-in: {how}")
+    if subscription is False:
+        say("Left off. Only a subscription sign-in is used; sign in with the program itself, then try again.")
+        return 1
+    if subscription is None:
+        say("Check yourself that it is signed in with your subscription and not an API key.")
     if provider.caveat:
         say(f"Note: {provider.caveat}")
     say("This sends one real request that counts against your plan. It contains only this:")
@@ -67,8 +80,16 @@ def main(home: Path, action: str, name: str | None, ask=input, say=print) -> int
         registry.save(name, None)
         say(f"Failed after {seconds}s: {result.get('reason')}. The route stays off.")
         return 1
-    say(f"Succeeded in {seconds}s. It wrote:\n")
-    say(result["actions"][0]["args"]["text"])
+    try:  # the same checks a real painting must pass
+        counts = {a["type"]: len(next(iter(ACTION_ARGS[a["type"]].model_validate(a["args"]).model_dump().values())))
+                  for a in result["actions"]}
+    except ValueError:
+        counts = {}
+    if not counts:
+        registry.save(name, None)
+        say("It answered, but with nothing that can be painted. The route stays off.")
+        return 1
+    say(f"Succeeded in {seconds}s with a usable painting: " + ", ".join(f"{n} {k.split('_')[-1]}" for k, n in counts.items()))
     say(f"\nUsage reported: {json.dumps(result['usage'])}")
     registry.save(name, {"binary": binary, "version": version, "fingerprint": providers.fingerprint(binary),
                          "accountHome": account, "account": providers.account_selection(provider),

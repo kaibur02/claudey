@@ -17,8 +17,9 @@ one picture or page per project. All three are **off** until you check them your
 
 1. On the provider's website, switch off extra usage, overage and paid credits for the account.
    This app cannot check that, and cannot stop a charge the provider is allowed to make.
-2. `claudey providers test claude` (or `codex`, `gemini`). It shows exactly what will be sent, asks
-   you twice, sends one real request and records the result in `~/.local/share/claudey/providers.json`.
+2. In a terminal, `claudey providers test claude` (or `codex`, `gemini`). It refuses an API-key sign-in
+   (it cannot tell for Antigravity), shows exactly what will be sent, asks you twice, sends one real
+   request for a small painting and records the result in `~/.local/share/claudey/providers.json`.
 3. In Settings: choose it as the creative route, turn **Strict** off (subscriptions have no enforceable
    token or cost ceiling; attempts and run time are still capped), and set the cloud limits. A gentle
    start: window 60 minutes, 2 attempts, 1 at once, 180 seconds of run time, give up after 90 seconds.

@@ -11,6 +11,7 @@ import pytest
 from conftest import patch, run, run_until
 from worldd import providers, qualify
 from worldd.broker import default_adapters
+from worldd.contracts import ACTION_ARGS
 
 PAINTING = {"shapes": [{"kind": "ellipse", "points": [[0.2, 0.2], [1.4, 0.6]], "color": "#FF9E77", "opacity": 1}],
             "strokes": [{"points": [[0.1, 0.1], [0.5, 0.5]], "color": "#453F90", "width": 0.01, "opacity": 1}]}
@@ -105,13 +106,37 @@ def qualify_with(tmp_path, home, monkeypatch, binary, answers):
     return qualify.main(home, "test", "claude", ask=lambda _: next(replies), say=lambda _: None)
 
 
+def signed_in(method="claude.ai"):
+    status = json.dumps({"loggedIn": True, "authMethod": method, "apiProvider": "firstParty"})
+    return ("if '--version' in sys.argv: print('1.0 (stand-in)'); sys.exit()\n"
+            f"if sys.argv[1] == 'auth': print({status!r}); sys.exit()\n")
+
+
 def cli(tmp_path, answer):
-    return stand_in(tmp_path, "if '--version' in sys.argv: print('1.0 (stand-in)'); sys.exit()\n" + claude_says(answer))
+    return stand_in(tmp_path, signed_in() + claude_says(answer))
+
+
+def test_an_api_key_sign_in_is_refused_before_anything_is_sent(tmp_path, monkeypatch):
+    binary = stand_in(tmp_path, signed_in("api_key") + f"open({str(tmp_path / 'sent')!r}, 'w')")
+    assert qualify_with(tmp_path, tmp_path / "data", monkeypatch, binary, []) == 1
+    assert not (tmp_path / "sent").exists()
+
+
+def test_one_sloppy_item_does_not_lose_the_picture():
+    line = [[0, 0], [1, 1]]
+    answer = {"shapes": [{"kind": "rect", "points": line, "color": "#fff"},
+                         {"kind": "rect", "points": line, "color": "coral"},
+                         {"kind": "polygon", "points": line, "color": "#000000"}],
+              "strokes": [{"points": [], "color": "#000000"}, {"points": line, "color": "453F90"}]}
+    shapes, strokes = providers.actions_from(request(), answer)
+    assert [s["color"] for s in shapes["args"]["shapes"]] == ["#ffffff"]
+    assert [s["color"] for s in strokes["args"]["strokes"]] == ["#453F90"]
+    for action in (shapes, strokes):
+        ACTION_ARGS[action["type"]].model_validate(action["args"])
 
 
 def test_nothing_is_sent_without_consent(tmp_path, monkeypatch):
-    binary = stand_in(tmp_path, "if '--version' in sys.argv: print('1.0'); sys.exit()\n"
-                                f"open({str(tmp_path / 'sent')!r}, 'w')")
+    binary = stand_in(tmp_path, signed_in() + f"open({str(tmp_path / 'sent')!r}, 'w')")
     for answers in (["n"], ["y", "n"]):
         assert qualify_with(tmp_path, tmp_path / "data", monkeypatch, binary, answers) == 1
     assert not (tmp_path / "sent").exists()
@@ -120,7 +145,7 @@ def test_nothing_is_sent_without_consent(tmp_path, monkeypatch):
 
 def test_a_checked_route_turns_itself_off_when_the_program_changes(tmp_path, monkeypatch):
     home = tmp_path / "data"
-    binary = cli(tmp_path, {"text": "hello"})
+    binary = cli(tmp_path, PAINTING)
     assert qualify_with(tmp_path, home, monkeypatch, binary, ["y", "y"]) == 0
     registry, claude = providers.Registry(home), providers.PROVIDERS["claude"]
     assert registry.status(claude) == "ok" and (home / "providers.json").stat().st_mode & 0o777 == 0o600
