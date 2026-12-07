@@ -10,8 +10,8 @@
    reply posted, so he cannot promise something that was not recorded.
 4. **Do it.** A requested piece goes before his own ideas and wakes him from a nap. If he is in the middle
    of something, it is next. He walks to the station that offers the activity.
-5. **Make it.** The "making things" provider gets your description. Without one, or over its limits, he
-   uses the closest built-in picture and says so.
+5. **Make it.** The "making things" provider gets your description. For a painting without one, or over its
+   limits, he uses the closest built-in picture and says so.
 6. **Hand it over.** He leaves you a message with the finished piece.
 
 ## The commands
@@ -20,6 +20,7 @@
 |---|---|---|
 | `paint` | A picture | `brief`, `title`, `subject` (closest built-in picture) |
 | `write` | A poem, story or ideas | `brief`, `title`, `kind` |
+| `build` | A game, tool, web page or 3D scene on his computer | `brief`, `title` |
 | `go_to` | Walks somewhere | `station` (from the map) |
 | `rest` | Naps | none |
 | `cancel_requests` | Empties the waiting list | none |
@@ -28,6 +29,22 @@
 are generated from that), handle it in `World._accept`, teach the word rules if it should work offline,
 and add example messages to `tests/fixtures/messages.json`. When he misreads you, add your sentence to
 that file first, then fix the rule or the command's description until it passes.
+
+## His computer
+
+Ask him to build something and he goes to the desk; your "making things" provider writes one web page,
+which you open from his message or the Gallery.
+
+- **Walled off.** It runs in a sandboxed frame: no cookies or storage, no access to the world around it, and
+  nothing can be loaded or sent. Nothing he builds runs on the computer itself. three.js is supplied.
+- **No fallback.** Without a ready helper he says so. Over the hourly allowance, it waits on his list.
+- **Time.** A build may take up to 4 minutes, as far as the run-time allowance in Settings has room.
+- **Limits for now.** Each request makes a new page (he cannot yet edit one), pages cannot save progress,
+  and they are not tried out before you get them; a script error shows as a note at the bottom of the page.
+- Pages he builds are only made when you ask.
+
+A downloaded page keeps its content policy, but a browser cannot sandbox a local file as strictly as the
+viewer does. It is code written by a model: treat it like any download.
 
 ## What he does on his own
 

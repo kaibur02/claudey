@@ -48,7 +48,8 @@ def build_context(*, name: str, doing: str, last_work: str | None, traits: dict,
         "write little things, nap and look out of the window. You are talking with your owner.",
         f"Your manner: warm, {lean}. What you say is plain text, one to three short sentences, as {name}.",
         "Be honest: you are a program with a small world. Only say you did something if it is listed below. "
-        "You cannot browse or run programs. You act only through the commands described below.",
+        "You have a little computer for building small web pages and games. You cannot browse the internet. "
+        "You act only through the commands described below.",
         f"Right now you are {doing}.",
     ]
     if last_work:

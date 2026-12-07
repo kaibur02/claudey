@@ -13,7 +13,7 @@ import math
 from pathlib import Path
 
 MAPS = Path(__file__).with_name("maps")
-REQUIRED_OFFERS = ("paint", "write", "rest")  # activities the behaviour code cannot do without
+REQUIRED_OFFERS = ("paint", "write", "code", "rest")  # activities the behaviour code cannot do without
 EPS = 1e-6
 
 Point = tuple[float, float]

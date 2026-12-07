@@ -28,6 +28,9 @@ export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem
           <p>This is his diary. It is your world, so you can read it if you like.</p>
           <button onClick={() => setPeek(true)}>Peek anyway</button>
         </div>
+      ) : artifact.kind === "app" ? (
+        // allow-scripts without allow-same-origin: it can run, but cannot touch this page or your sign-in.
+        <iframe className="app-frame" sandbox="allow-scripts allow-pointer-lock" src={`/v1/artifacts/${artifact.id}/run`} title={artifact.title} />
       ) : artifact.kind === "drawing" ? <img src={preview(artifact, revision)} alt={artifact.title} />
         : <NoteText artifact={artifact} revision={revision} />}
       {!hidden && artifact.revision > 1 && (
@@ -45,7 +48,7 @@ export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem
         </small>
         <span>
           {artifact.kind === "drawing" && <a className="button primary" href={`${base}?format=png&revision=${revision}`} download>Save PNG</a>}
-          <a className="button" href={`${base}?revision=${revision}`} download>{artifact.kind === "drawing" ? "Save editable JSON" : "Save Markdown"}</a>
+          <a className="button" href={`${base}?revision=${revision}`} download>{{ drawing: "Save editable JSON", note: "Save Markdown", app: "Save web page" }[artifact.kind]}</a>
         </span>
       </footer>
     </dialog>
@@ -62,7 +65,8 @@ export function Gallery({ artifacts, showDiary, onOpen }: { artifacts: GalleryIt
         {artifacts.map((artifact) => (
           <figure key={artifact.id}>
             <button className="thumb" onClick={() => onOpen(artifact.id)} aria-label={`Open ${artifact.title}`}>
-              {artifact.kind === "drawing" ? <img src={preview(artifact)} alt="" loading="lazy" />
+              {artifact.kind === "app" ? <span className="locked">▶ open</span>
+                : artifact.kind === "drawing" ? <img src={preview(artifact)} alt="" loading="lazy" />
                 : artifact.visibility === "private" && !showDiary ? <span className="locked">diary</span>
                 : <NoteText artifact={artifact} short />}
             </button>

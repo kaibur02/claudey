@@ -2,7 +2,7 @@
   "name": "claudey-viewer",
   "version": "1.0.0",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && vite build && vite build -c vite.sandbox.config.ts",
     "watch": "vite build --watch",
     "typecheck": "tsc --noEmit"
   },

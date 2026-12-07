@@ -73,6 +73,7 @@ figcaption label { display: flex; gap: 5px; align-items: flex-start; }
 dialog.viewer { border: 0; border-radius: 22px; background: var(--paper); color: var(--ink); padding: 1rem; width: min(860px, 94vw); box-shadow: 0 20px 60px rgba(70, 30, 15, 0.35); }
 dialog::backdrop { background: rgba(74, 36, 24, 0.45); }
 .viewer header, .viewer footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.app-frame { width: 100%; height: min(70vh, 640px); border: 0; border-radius: 12px; margin: 0.7rem 0; display: block; background: #fff; }
 .viewer img { width: 100%; border-radius: 12px; margin: 0.7rem 0; display: block; max-height: 70vh; object-fit: contain; }
 .history { display: flex; gap: 10px; align-items: center; margin-bottom: 0.6rem; font-size: 0.85rem; }
 .history input { flex: 1; }

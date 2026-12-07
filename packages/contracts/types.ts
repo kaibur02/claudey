@@ -17,7 +17,7 @@ export interface Activity {
 export interface Artifact {
   id: string;
   projectId: string | null;
-  kind: "drawing" | "note";
+  kind: "drawing" | "note" | "app";
   title: string;
   filename: string;
   visibility: "private" | "shared";
@@ -90,6 +90,11 @@ export interface Message {
 
 export interface ModeCommand {
   mode: "pause" | "resume" | "reset_stop";
+}
+
+export interface NewAppArgs {
+  title: string;
+  html: string;
 }
 
 export interface NewCanvasArgs {

@@ -188,6 +188,20 @@ class Broker:
             reason = "limits_zero"
         return {"route": wanted, "blocked": reason}
 
+    def waiting_reason(self) -> str | None:
+        """Why a making-things job could not start this moment, or None."""
+        adapter, reason = self.resolve("creative_design")
+        if adapter.id == LOCAL:
+            return reason or "no_helper"
+        limits, used = self.settings.doc.limits, self.usage_window()
+        if used["attempts"] + 1 > limits.maxCloudAttempts:
+            return "cap_attempts"
+        if used["inFlight"] + 1 > limits.maxConcurrentCloud:
+            return "cap_concurrency"
+        if used["workerMs"] + limits.attemptTimeoutMs > limits.maxWorkerMsPerWindow:
+            return "cap_runtime"
+        return None
+
     def record_run(self, role: str, route: str, reason: str, status: str, duration_ms: int,
                    usage: dict | None = None, job_id: str | None = None) -> str:
         run_id = new_id("r")
@@ -226,7 +240,7 @@ class Broker:
                 "chatCalls": talk["n"], "chatInFlight": running["talk"], "paidMicrosToday": paid["m"]}
 
     def admit(self, adapter: Adapter, role: str, *, project_id=None, target_id=None, expected_revision=None,
-              timeout_ms: int | None = None, request_bytes: int = 0) -> dict:
+              timeout_ms: int | None = None, request_bytes: int = 0, up_to_ms: int | None = None) -> dict:
         """Reserve a slot and create the job in one transaction. Raises WorldError when over any cap."""
         limits = self.settings.doc.limits
         with self.store.write() as tx:
@@ -247,6 +261,8 @@ class Broker:
                 if used["workerMs"] + limits.attemptTimeoutMs > limits.maxWorkerMsPerWindow:
                     raise WorldError("cap_runtime", "Not enough runtime budget left in this window", 429)
             timeout_ms = timeout_ms or limits.attemptTimeoutMs
+            if up_to_ms:  # a longer job, as far as the run-time allowance has room
+                timeout_ms = max(timeout_ms, min(up_to_ms, limits.maxWorkerMsPerWindow - used["workerMs"]))
             cost = None
             if adapter.billing == "paid" and adapter.price:
                 cost = adapter.price(request_bytes)

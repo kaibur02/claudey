@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from . import webapp
 from .broker import UNKNOWN_USAGE, Adapter, ProcessHandle
 
 COOLDOWN = timedelta(hours=1)  # after a quota or rate-limit answer
@@ -64,7 +65,19 @@ SYSTEM = ("You make one small piece of art for a gentle little robot pet called 
           "cosy room. Answer only with the requested JSON. Do not use tools, read files or browse.")
 
 
+BUILD_SYSTEM = ("You write one small, self-contained web page for a gentle little robot pet called Claudey to give "
+                "its owner. Answer only with the requested JSON. Do not use tools, read files or browse.")
+BUILD_SCHEMA = {"type": "object", "properties": {"html": {"type": "string"}}, "required": ["html"],
+                "additionalProperties": False}
+
+
+def system_for(request: dict) -> str:
+    return BUILD_SYSTEM if request["context"]["tool"] == "build" else SYSTEM
+
+
 def schema_for(request: dict) -> dict:
+    if request["context"]["tool"] == "build":
+        return BUILD_SCHEMA
     return PAINT_SCHEMA if request["context"]["tool"] == "paint" else WRITE_SCHEMA
 
 
@@ -73,6 +86,15 @@ def prompt_for(request: dict) -> str:
     conversation, memories or files."""
     c = request["context"]
     asked = (f"Your owner asked for this: \"{c['request']}\". Make what they asked for.\n" if c.get("request") else "")
+    if c["tool"] == "build":
+        return asked + (
+            f"Title: \"{c['title']}\". Put one complete HTML document in \"html\", with all CSS and JavaScript inline.\n"
+            "Nothing can be loaded or sent: no external scripts, styles, fonts, images or links, and no fetch. "
+            "localStorage, cookies and alert() do not work. Draw any art with code.\n"
+            "For 3D, three.js r187 is ALREADY loaded as the global THREE, with THREE.OrbitControls. Do not import or "
+            "load it. Its lights use physical units (ambient or hemisphere about 1 to 2, point lights tens).\n"
+            "Fill the window and follow resizes, work with both mouse and touch, and show one short line of "
+            "instructions. Make it warm, charming and finished, under 60 KB.")
     if c["tool"] == "paint":
         return asked + (f"Paint a picture titled \"{c['title']}\" (subject: {c.get('subject', 'anything')}).\n"
                 f"The canvas is 4:3, background {c.get('background', '#FFF6EA')}. Coordinates are 0..1, x right, y down.\n"
@@ -100,6 +122,9 @@ def _colour(value: str) -> str:
 
 def actions_from(request: dict, answer: dict) -> list[dict]:
     """Turn the model's answer into typed actions. Sizes are clamped here; Tools validates the rest."""
+    if request["context"]["tool"] == "build":
+        title = request["context"]["title"][:80]
+        return [{"type": "computer.new", "args": {"title": title, "html": webapp.tidy(answer["html"])}}]
     if request["context"]["tool"] != "paint":
         return [{"type": "notebook.write", "args": {"text": str(answer["text"])[:4000]}}]
 
@@ -136,7 +161,7 @@ def command(provider: Provider, binary: str, request: dict, scratch: Path) -> tu
     prompt, schema = prompt_for(request), json.dumps(schema_for(request))
     if provider.name == "claude":
         # Not --bare: that mode ignores subscription sign-in and would only accept an API key.
-        return ([binary, "-p", "--output-format", "json", "--json-schema", schema, "--system-prompt", SYSTEM,
+        return ([binary, "-p", "--output-format", "json", "--json-schema", schema, "--system-prompt", system_for(request),
                  "--tools", "", "--safe-mode", "--strict-mcp-config", "--setting-sources", "",
                  "--disable-slash-commands", "--no-session-persistence"], prompt)
     if provider.name == "codex":
@@ -148,10 +173,10 @@ def command(provider: Provider, binary: str, request: dict, scratch: Path) -> tu
                         "image_generation", "memories", "multi_agent",
                         "daemon_auto_start", "daemon_updates"):  # nothing may outlive the job
             argv += ["--disable", feature]
-        return argv + ["-"], f"{SYSTEM}\n\n{prompt}"
+        return argv + ["-"], f"{system_for(request)}\n\n{prompt}"
     seconds = max(1, request["deadlineMs"] // 1000)
     return ([binary, "--sandbox", "--disable-slash-commands", "--output-format", "json", "--json-schema", schema,
-             "--print-timeout", f"{seconds}s", "--print", f"{SYSTEM}\n\n{prompt}"], "")
+             "--print-timeout", f"{seconds}s", "--print", f"{system_for(request)}\n\n{prompt}"], "")
 
 
 def environment(provider: Provider, account_home: str) -> dict[str, str]:

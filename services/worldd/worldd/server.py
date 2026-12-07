@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import hashlib
 import io
 import json
 import logging
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 
 from . import __version__, backup, idempotency
+from . import webapp
 from .auth import SESSION_DAYS, Auth
 from .contracts import ModeCommand, NewMessage, SessionExchange
 from .errors import WorldError
@@ -27,7 +29,7 @@ MAX_BODY = 64 * 1024
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
        "connect-src 'self' ws://127.0.0.1:{port} ws://localhost:{port} blob:; font-src 'self'; object-src 'none'; "
-       "base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+       "frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 HEADERS = {"X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "X-Frame-Options": "DENY",
            "Cross-Origin-Resource-Policy": "same-origin"}
 
@@ -144,8 +146,11 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
         if origin and origin not in origins:
             return JSONResponse({"error": "bad_origin"}, 403)
         response = await call_next(request)
+        built = response.headers.get("Content-Security-Policy")  # only a built page sets its own, stricter one
         response.headers.update(HEADERS)
-        response.headers["Content-Security-Policy"] = csp
+        response.headers["Content-Security-Policy"] = built or csp
+        if built:
+            response.headers["X-Frame-Options"] = "SAMEORIGIN"
         if request.url.path.startswith("/v1/"):
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -288,6 +293,16 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
             return Response(world.blobs.read(info["render_digest"]), media_type="image/png")
         return Response(content, media_type="text/plain; charset=utf-8")
 
+    three = static / "vendor" / "three-sandbox.js" if static else None
+
+    @app.get("/v1/artifacts/{artifact_id}/run", dependencies=[Depends(owner)])
+    async def run_app(artifact_id: str):
+        content, info = world.tools.document(artifact_id)
+        if info["kind"] != "app":
+            raise WorldError("unsupported_format", "Only something he built can be run")
+        return Response(webapp.page(content.decode(), three), media_type="text/html; charset=utf-8",
+                        headers={"Content-Security-Policy": webapp.HEADER})
+
     def export_file(artifact_id: str, revision: int | None, fmt: str | None) -> tuple[str, bytes, str, str]:
         content, info = world.tools.document(artifact_id, revision)
         name, mime, digest = info["filename"], info["mime"], info["digest"]
@@ -296,6 +311,9 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
             name = name.removesuffix(".drawing.json") + ".png"
         elif fmt not in (None, "source"):
             raise WorldError("unsupported_format", "That format is not available")
+        elif info["kind"] == "app":  # saved with its content policy and library, so it works on its own
+            content = webapp.page(content.decode(), three).encode()
+            digest = hashlib.sha256(content).hexdigest()
         return name, content, mime, digest
 
     @app.get("/v1/artifacts/{artifact_id}/download", dependencies=[Depends(owner)])

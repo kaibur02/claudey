@@ -13,7 +13,7 @@ import re
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from .art import SUBJECTS
 
@@ -24,17 +24,32 @@ WRITING = ("poem", "story", "ideas")  # his diary is his own; nobody orders an e
 class _Args(BaseModel):
     model_config = ConfigDict(extra="ignore", str_strip_whitespace=True)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _shorten(cls, data):
+        """A long-winded description is cut, not refused: losing the end beats losing the request."""
+        if isinstance(data, dict):
+            for key, limit in (("brief", 400), ("title", 60)):
+                if isinstance(data.get(key), str):
+                    data = {**data, key: data[key].strip()[:limit]}
+        return data
+
 
 class Paint(_Args):
-    brief: str = Field(min_length=1, max_length=240)
+    brief: str = Field(min_length=1, max_length=400)
     title: str | None = Field(None, max_length=60)
     subject: str | None = None  # the closest built-in picture, used when no painting model is available
 
 
 class Write(_Args):
-    brief: str = Field(min_length=1, max_length=240)
+    brief: str = Field(min_length=1, max_length=400)
     title: str | None = Field(None, max_length=60)
     kind: Literal["poem", "story", "ideas"] = "poem"
+
+
+class Build(_Args):
+    brief: str = Field(min_length=1, max_length=400)
+    title: str | None = Field(None, max_length=60)
 
 
 class GoTo(_Args):
@@ -58,6 +73,8 @@ COMMANDS = {c.name: c for c in (
             '{"brief": "a sunset with a peach sky and a purple ribbon", "title": "Peach Sunset", "subject": "sea"}'),
     Command("write", Write, "they ask for a poem, a story or a list of ideas",
             '{"brief": "a poem about rain", "title": "Rain Song", "kind": "poem"}'),
+    Command("build", Build, "they ask you to build something on your computer: a game, tool, web page or 3D scene",
+            '{"brief": "a cosy little office in 3D that can be turned around, with a desk and a lamp", "title": "Cosy Office"}'),
     Command("go_to", GoTo, "they ask you to go somewhere in your room", '{"station": "window"}'),
     Command("rest", Nothing, "they ask you to sleep or rest", "{}"),
     Command("cancel_requests", Nothing, "they say to drop what they asked for earlier", "{}"),
@@ -133,10 +150,21 @@ SUBJECT_HINTS = {
     "rain": r"rain|rainy|storm|clouds?",
 }
 ASKING = (r"\b(can you|could you|would you|will you|please|i want|i wanna|i'?d (like|love)|i would (like|love)|"
-          r"make me|paint me|draw me|write me|time to|let'?s|how about|go (and )?(paint|draw|write)|wake up and)\b"
+          r"would you be able to|are you able to|can u|build|code me|make (a|an)|make me|paint me|draw me|write me|time to|let'?s|how about|go (and )?(paint|draw|write)|wake up and)\b"
           r"|^\s*(paint|draw|write|sketch)\b")
 PAINT_WORDS = r"\b(paint(ing|ings)?|draw(ing|ings)?|picture|sketch|artwork|see (a|an|the|some))\b"
 WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write)\b"
+
+
+BUILD_WORDS = (r"\b(games?|apps?|web ?(app|page|site)s?|website|tool|three\.?js|3d|calculator|timer|simulator|"
+               r"on your computer)\b")
+
+
+def _build_title(text: str) -> str | None:
+    found = re.search(r"\b(?:make|build|create|code)(?: me)? (?:a|an) (.{2,40}?)(?= in | on | with | using |[.?!,]|$)",
+                      " ".join(text.split()), re.I)
+    words = found.group(1).strip() if found else ""
+    return words[:1].upper() + words[1:] if words else None
 
 
 def closest_subject(text: str) -> str:
@@ -148,6 +176,7 @@ def _title(text: str) -> str | None:
     found = re.search(r"\b(?:painting|picture|drawing|poem|story) (?:of|about) ([^.!?,]{2,40})|"
                       r"\b(?:see|paint(?: me)?|draw(?: me)?) (?:a|an|the|some) ([^.!?,]{2,40})", text, re.I)
     words = next((g for g in found.groups() if g), "").strip() if found else ""
+    words = re.sub(r"\s*\b(please|for me|right now|now|thanks)\b.*$", "", words, flags=re.I)
     if not words or re.fullmatch(r"(new )?(painting|picture|drawing|poem|story)", words, re.I):
         return None
     return words[:1].upper() + words[1:]
@@ -162,6 +191,11 @@ def read_locally(body: str) -> list[Call]:
         return [Call("rest", Nothing())]
     if re.search(r"\b(don'?t|do not|stop|no more)\b", low) or not re.search(ASKING, low):
         return []
+    if re.search(BUILD_WORDS, low) and re.search(r"\b(make|build|create|code)\b", low):
+        relevant = rf"{ASKING}|{BUILD_WORDS}"
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", body.strip()) if s.strip()]
+        brief = " ".join(s for s in sentences if re.search(relevant, s.lower())) or body.strip()
+        return [Call("build", Build(brief=brief, title=_build_title(body)))]
     # Only the sentences about the request go further, not whatever else the message said.
     relevant = rf"{ASKING}|{PAINT_WORDS}|{WRITE_WORDS}|\b({'|'.join(SUBJECT_HINTS.values())})\b"
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", body.strip()) if s.strip()]

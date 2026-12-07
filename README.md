@@ -71,7 +71,7 @@ accepted, and each device signs in once with a code (`claudey code`), lasting 30
 
 ## How he decides
 
-See [docs/commands.md](docs/commands.md): what you can ask, how it is carried out and where to tune him.
+See [docs/commands.md](docs/commands.md): what you can ask (including things built on his computer), how it is carried out and where to tune him.
 
 ## Change his home or his looks
 

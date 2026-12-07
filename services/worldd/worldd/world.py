@@ -36,6 +36,10 @@ MAX_STEP_ATTEMPTS = 3
 EVENT_RETENTION = 20_000
 WISH_WEIGHT = 0.6  # evidence weight dialogue gives an open request
 GRANTED_WEIGHT = 0.15
+BUILD_TIMEOUT_MS = 240_000  # writing code takes longer than painting
+MADE = ("paint", "write", "build")  # commands that put something on his list
+DELEGATED = {"paint": ("paint.add_strokes", "paint.add_shapes", "paint.add_layer"),
+             "notebook": ("notebook.write",), "build": ("computer.new",)}
 MAX_QUEUED = 5  # things the owner has asked for and he has not started
 
 EXPRESSION_BY_ACTIVITY = {"idle": "content", "walk": "content", "sit": "thoughtful", "work": "thoughtful",
@@ -360,7 +364,8 @@ class World:
             c["activity"], c["expression"] = intent, "thoughtful"
             s["nextStepAt"] = now + 3000
             project = self.project()
-            self._status(f"{'painting' if intent == 'work' else 'writing'} “{project['title']}”" if project else "working")
+            doing_now = "painting" if intent == "work" else "building" if project and project["tool"] == "build" else "writing"
+            self._status(f"{doing_now} “{project['title']}”" if project else "working")
         elif intent == "rest":
             c["activity"], c["expression"] = "rest", "sleepy"
             s["until"] = now + 90_000
@@ -429,17 +434,19 @@ class World:
 
     def open_requests(self) -> list[dict]:
         rows = self.store.all("SELECT * FROM requests WHERE status IN ('queued','started') ORDER BY rowid")
-        return [{"id": r["id"], "tool": r["tool"], "label": r["title"] or r["brief"], "status": r["status"]}
+        held = any(r["tool"] == "build" and r["status"] == "queued" for r in rows) and self.broker.waiting_reason()
+        return [{"id": r["id"], "tool": r["tool"], "label": r["title"] or r["brief"],
+                 "status": "waiting" if held and r["tool"] == "build" and r["status"] == "queued" else r["status"]}
                 for r in rows]
 
     def _request_for(self, project_id: str):
         return self.store.one("SELECT * FROM requests WHERE project_id=?", (project_id,))
 
     def _queue(self, tx, call: commands.Call, message_id: str) -> None:
-        tool = "paint" if call.name == "paint" else "notebook"
-        subject = call.args.subject if call.name == "paint" else call.args.kind
+        tool = {"paint": "paint", "write": "notebook", "build": "build"}[call.name]
+        subject = call.args.subject if call.name == "paint" else call.args.kind if call.name == "write" else "app"
         waiting = tx.one("SELECT * FROM requests WHERE tool=? AND status IN ('queued','started') ORDER BY rowid DESC", (tool,))
-        vague = not commands.describes_something(call)
+        vague = call.name != "build" and not commands.describes_something(call)
         now = self.clock.iso()
         if waiting and (vague or waiting["status"] == "queued"):
             if not vague:  # they changed their mind before he started: keep the newer wish
@@ -460,9 +467,16 @@ class World:
         for call in calls:
             if call.name == "go_to" and call.args.station not in self.map.stations:
                 return [], "there is no such place in my room"
+        # Painting and writing have a local fallback; building has none, so refuse rather than promise.
+        if any(c.name == "build" for c in calls):
+            state = self.broker.creative_state()
+            if state["route"] == LOCAL or state["blocked"]:
+                why = ("my building helper's limits are set to zero in Settings" if state["blocked"] == "limits_zero"
+                       else "I need a making-things helper to build, and none is ready (see Settings)")
+                return [], why
         moves = []
         for call in calls:
-            if call.name in ("paint", "write"):
+            if call.name in MADE:
                 try:
                     self._queue(tx, call, message_id)
                 except WorldError as error:
@@ -483,7 +497,9 @@ class World:
         """Begin the oldest thing the owner asked for. Skips the usual weighing of what to do."""
         if self.state["projectId"]:
             return False
-        row = self.store.one("SELECT * FROM requests WHERE status='queued' ORDER BY rowid LIMIT 1")
+        rows = self.store.all("SELECT * FROM requests WHERE status='queued' ORDER BY rowid")
+        # Building waits for the allowance; other things on the list do not wait behind it.
+        row = next((r for r in rows if r["tool"] != "build" or not self.broker.waiting_reason()), None)
         if not row:
             return False
         self.state["decision"] += 1
@@ -503,6 +519,8 @@ class World:
         preferences = self.memory.preferences()
         if tool == "paint":
             named, steps, choices = art.plan(rng, subject, preferences)
+        elif tool == "build":  # one step, and only a helper can do it
+            named, steps, choices = "A little something", [{"label": "writing the code", "type": "computer.new", "args": {}}], {}
         else:
             named, steps, choices = writing.plan(rng, subject, self._writing_context())
         title = title or named
@@ -537,13 +555,14 @@ class World:
         if not project or project["status"] != "active":
             self.state["projectId"] = None
             return
-        intent, verb = ("work", "paint") if project["tool"] == "paint" else ("sit", "write")
+        intent, verb = {"paint": ("work", "paint"), "notebook": ("sit", "write"), "build": ("sit", "code")}[project["tool"]]
         station = self.map.offering(verb)
         c = self.state["creature"]
         if c["station"] == station and not c["path"]:
             self._arrive_at_work(intent)
         else:
-            self._go(station, intent, f"off to the {self.map.stations[station]['label']} to {verb} “{project['title']}”")
+            doing_verb = "build" if verb == "code" else verb
+            self._go(station, intent, f"off to the {self.map.stations[station]['label']} to {doing_verb} “{project['title']}”")
 
     def _arrive_at_work(self, intent: str) -> None:
         self.state["creature"]["intent"] = intent
@@ -564,11 +583,42 @@ class World:
             self._complete(project)
             return
         adapter, fallback = self.broker.resolve("creative_design")
+        if project["tool"] == "build":
+            self._build_step(project, adapter, fallback)
+            return
         # One delegated job per project at most: it finishes the piece, or local rules carry on.
         if (adapter.id != LOCAL and project["cursor"] > 0 and self._may_delegate(project)
                 and self._delegate(adapter, project)):
             return
         self._local_step(project, fallback)
+
+    def _build_step(self, project: dict, adapter: Adapter, fallback: str | None) -> None:
+        job = self.store.one("SELECT id, status FROM jobs WHERE project_id=? ORDER BY rowid DESC LIMIT 1", (project["id"],))
+        if job:  # it ended without a page: stopped part way, or failed
+            run = self.store.one("SELECT reason FROM runs WHERE job_id=?", (job["id"],))
+            self._end_build(project, run["reason"] if run else job["status"], again=job["status"] == "cancelled")
+        elif adapter.id == LOCAL or not self._may_delegate(project):
+            self._end_build(project, fallback or "no_helper", again=False)
+        else:
+            self._delegate(adapter, project)
+
+    def _end_build(self, project: dict, why: str, *, again: bool) -> None:
+        """No page came of it. Either put it back on the list or tell the owner plainly."""
+        said = {"malformed_output": "what came back wasn't a working page", "timeout": "it took too long",
+                "quota_exhausted": "my helper has used up its allowance", "auth_expired": "my helper needs signing in again"
+                }.get(why.split(":")[0], why.replace("_", " "))
+        with self.store.write() as tx:
+            tx.execute("UPDATE projects SET status='deferred', updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
+            if again:
+                tx.execute("UPDATE requests SET status='queued', project_id=NULL WHERE project_id=?", (project["id"],))
+            else:
+                tx.execute("UPDATE requests SET status='cancelled' WHERE project_id=?", (project["id"],))
+                self._insert_message(tx, "creature", f"I couldn't finish building “{project['title']}”: {said}. "
+                                     "Ask me again and I'll have another go.", [], None, None, "delivered")
+            self.state["projectId"] = None
+            tx.emit("request.changed", {})
+            tx.emit("project.deferred", {"projectId": project["id"], "reason": why})
+        self._finish_pose()
 
     def _action_for(self, project: dict, step: dict) -> dict:
         creating = step["type"] in ("paint.new_canvas", "notebook.new")
@@ -643,7 +693,7 @@ class World:
             context.update(subject=art.SUBJECTS.get(project["subject"], project["subject"]),
                            background=project["plan"][0]["args"].get("background", "#FFF6EA"),
                            palette=list(dict.fromkeys(colours))[:6])
-        else:
+        elif project["tool"] == "notebook":
             context["kind"] = writing.KINDS.get(project["subject"], "a short piece")
         asked = self._request_for(project["id"])
         if asked:
@@ -653,14 +703,17 @@ class World:
 
     def _delegate(self, adapter: Adapter, project: dict) -> bool:
         """Ask an eligible external adapter for the next actions. Falls back to local rules when refused."""
-        allowed = (["paint.add_strokes", "paint.add_shapes", "paint.add_layer"] if project["tool"] == "paint"
-                   else ["notebook.write"])
+        allowed = list(DELEGATED[project["tool"]])
         try:
             job = self.broker.admit(adapter, "creative_design", project_id=project["id"],
                                     target_id=project["artifactId"],
-                                    expected_revision=self._artifact_revision(project["artifactId"]))
+                                    expected_revision=self._artifact_revision(project["artifactId"]),
+                                    up_to_ms=BUILD_TIMEOUT_MS if project["tool"] == "build" else None)
         except WorldError as exc:
-            self._local_step(project, exc.code)
+            if project["tool"] == "build":
+                self._end_build(project, exc.code, again=exc.code.startswith("cap_"))
+            else:
+                self._local_step(project, exc.code)
             return True
         # Only allowlisted, non-private context leaves the daemon.
         context = self._context_for(project)
@@ -696,11 +749,13 @@ class World:
             try:
                 try:
                     said, calls = commands.read_answer(str(result.get("text", "")))
-                except ValueError:
-                    raise WorldError("malformed_output", "The answer was not in the expected form") from None
-                if not any(c.name in ("paint", "write") for c in calls):
+                except ValueError as error:
+                    with self.store.write() as tx:  # kept on this computer, to find out what went wrong
+                        tx.audit("chat.rejected", {"why": str(error)[:200], "answer": str(result.get("text", ""))[:800]})
+                    raise WorldError("malformed_output", str(error)[:120]) from None
+                if not any(c.name in MADE for c in calls):
                     # A model that talks about painting but forgets the command must not lose the request.
-                    calls += [c for c in commands.read_locally(row["body"]) if c.name in ("paint", "write")]
+                    calls += [c for c in commands.read_locally(row["body"]) if c.name in MADE]
                 text = chat.tidy(said)
                 if not text:
                     raise WorldError("malformed_output", "Empty reply")
@@ -708,14 +763,15 @@ class World:
                 reason = "replied" + (f" and understood: {', '.join(c.name for c in calls)}" if calls else "")
             except WorldError as exc:
                 status, reason = ("cancelled" if exc.code == "fenced" else "failed"), exc.code
+                if exc.code == "malformed_output":
+                    reason = f"{exc.code}: {exc.message}"
         self.broker.finish(job, status, reason or status, result.get("usage"))
 
     def _commit_delegated(self, job: dict, project: dict, result: dict) -> None:
         proposed = result.get("actions")
         if not isinstance(proposed, list) or not 1 <= len(proposed) <= 4:
             raise WorldError("malformed_output", "Adapter proposed no usable actions")
-        allowed = ({"paint.add_strokes", "paint.add_shapes", "paint.add_layer"} if project["tool"] == "paint"
-                   else {"notebook.write"})
+        allowed = set(DELEGATED[project["tool"]])
         guard = self.broker.guard(job)
         with self.store.write():
             revision = job["expectedRevision"]
@@ -740,12 +796,12 @@ class World:
         s = self.state
         traits = self.settings.doc.personality
         rng = self.rng("complete", project["id"], s["completed"])
-        kind = "drawing" if project["tool"] == "paint" else "note"
+        kind = {"paint": "drawing", "notebook": "note", "build": "app"}[project["tool"]]
         visibility = self.store.one("SELECT visibility FROM artifacts WHERE id=?", (project["artifactId"],))["visibility"]
         share_chance = traits.sociability * (0.4 if self.presence.observed else 0.95)
         asked = self._request_for(project["id"])
         share = visibility == "shared" and (bool(asked) or rng.random() < share_chance)
-        verb = "painted" if kind == "drawing" else "wrote"
+        verb = {"drawing": "painted", "note": "wrote", "app": "built"}[kind]
         with self.store.write() as tx:
             tx.execute("UPDATE projects SET status='done', updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
             memory_id = self.memory.add(
@@ -765,7 +821,9 @@ class World:
                                    f"I left “{project['title']}” for you."])
                 if asked:
                     body = f"Here's “{project['title']}”, which you asked for."
-                    if not tx.one("SELECT 1 FROM jobs WHERE project_id=? AND status='succeeded'", (project["id"],)):
+                    if kind == "app":
+                        body += " Open it to try it out."
+                    elif not tx.one("SELECT 1 FROM jobs WHERE project_id=? AND status='succeeded'", (project["id"],)):
                         body += " I made it with my own simple brushes, so it may not look just as you pictured."
                 self._insert_message(tx, "creature", body, [project["artifactId"]], None, None, "delivered")
             tx.emit("project.completed", {"projectId": project["id"], "title": project["title"],
@@ -924,12 +982,22 @@ class World:
             if calls is None:  # no model read it: use the word rules
                 calls = commands.read_locally(row["body"])
             moves, refused = self._accept(tx, calls, row["id"])
-            made = next((c for c in calls if c.name in ("paint", "write")), None)
+            made = next((c for c in calls if c.name in MADE), None)
+            held = made is not None and made.name == "build" and not refused and self.broker.waiting_reason()
+            if not made and intent == "wish":
+                # The word rules heard a wish but could not tell what: say so, and learn nothing from a guess.
+                deltas, intent, expression = {}, "unclear", "curious"
+                text = ("I'm not sure what you'd like me to make. Could you say it like “paint a sunset”, "
+                        "“write a poem about rain” or “build me a little game”?")
             # He only says what is true: a promise is passed on only if it was actually written down.
             if refused:
                 remote, text, expression = None, f"I can't do that one: {refused}.", "thoughtful"
+            elif held:
+                remote, expression = None, "thoughtful"
+                text = ("It's on my list! My building helper has used its allowance for now, so I'll start "
+                        "when there's room.")
             elif made and not remote:
-                what = made.args.title or ("a picture" if made.name == "paint" else "some writing")
+                what = made.args.title or {"paint": "a picture", "write": "some writing", "build": "something new"}[made.name]
                 when = "after this one" if self.state["projectId"] else "right now"
                 text, expression = f"Ooh, {what}! I'll make it {when}.", "excited"
             elif not remote and any(c.name == "cancel_requests" for c in calls):

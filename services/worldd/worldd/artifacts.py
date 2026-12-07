@@ -13,7 +13,7 @@ from PIL import Image
 from .db import Store, fault
 from .errors import WorldError
 
-MAX_BYTES = {"application/json": 2_000_000, "text/markdown": 200_000, "image/png": 8_000_000}
+MAX_BYTES = {"application/json": 2_000_000, "text/markdown": 200_000, "text/html": 400_000, "image/png": 8_000_000}
 DIGEST = re.compile(r"^[0-9a-f]{64}$")
 
 

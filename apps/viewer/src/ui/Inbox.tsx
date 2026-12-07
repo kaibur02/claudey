@@ -83,7 +83,7 @@ export function Inbox({ chat, requests, messages, artifacts, name, onOpen, onCha
       {error && <p className="error" role="alert">{error}</p>}
       {requests.length > 0 && (
         <p className="chat-note" aria-label="On his list">
-          On his list: {requests.map((r) => `${r.label}${r.status === "started" ? " (making now)" : ""}`).join(" · ")}
+          On his list: {requests.map((r) => `${r.label}${r.status === "started" ? " (making now)" : r.status === "waiting" ? " (waiting for the hourly allowance)" : ""}`).join(" · ")}
         </p>
       )}
       <ChatNote chat={chat} />

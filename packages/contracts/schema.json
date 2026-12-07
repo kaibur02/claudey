@@ -90,7 +90,8 @@
     "kind": {
      "enum": [
       "drawing",
-      "note"
+      "note",
+      "app"
      ],
      "title": "Kind",
      "type": "string"
@@ -526,6 +527,29 @@
     "mode"
    ],
    "title": "ModeCommand",
+   "type": "object"
+  },
+  "NewAppArgs": {
+   "additionalProperties": false,
+   "properties": {
+    "html": {
+     "maxLength": 200000,
+     "minLength": 1,
+     "title": "Html",
+     "type": "string"
+    },
+    "title": {
+     "maxLength": 80,
+     "minLength": 1,
+     "title": "Title",
+     "type": "string"
+    }
+   },
+   "required": [
+    "title",
+    "html"
+   ],
+   "title": "NewAppArgs",
    "type": "object"
   },
   "NewCanvasArgs": {

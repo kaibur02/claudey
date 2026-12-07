@@ -14,5 +14,8 @@
   {"says": "I love your swirls, that painting is beautiful", "does": []},
   {"says": "Looks good claudey. What about that sunset painting", "does": []},
   {"says": "please don't paint any more rain", "does": []},
-  {"says": "how was your day?", "does": []}
+  {"says": "how was your day?", "does": []},
+  {"says": "that was awesome good job. i wonder, would you be able to make a little cozy office space in three.js  on your computer?", "does": ["build"], "mentions": "office"},
+  {"says": "can you build me a little snake game", "does": ["build"], "mentions": "snake"},
+  {"says": "that game was really fun", "does": []}
 ]

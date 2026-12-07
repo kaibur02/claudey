@@ -17,7 +17,7 @@
     "cushion": {"label": "cushion", "stand": [-2.2, 1.5], "facing": 0.35, "offers": ["rest"],
                 "potter": {"weight": 1, "going": "off to flop on the cushion", "doing": "napping on the cushion"}},
     "easel": {"label": "easel", "stand": [1.68, -1.35], "facing": 0.8, "offers": ["paint"]},
-    "desk": {"label": "desk computer", "stand": [-2.55, -0.5], "facing": -0.8, "offers": ["write"]}
+    "desk": {"label": "desk computer", "stand": [-2.55, -0.5], "facing": -0.8, "offers": ["write", "code"]}
   },
   "props": [
     {"kind": "rug", "at": [0.0, 0.7]},

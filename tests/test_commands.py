@@ -42,6 +42,10 @@ def test_extra_fields_are_dropped_and_null_means_none():
     assert calls[0].name == "paint" and calls[0].args.subject == "sea"
 
 
+def test_titles_leave_out_the_politeness():
+    assert commands.read_locally("paint me the sea please")[0].args.title == "Sea"
+
+
 def test_only_the_request_travels_not_the_rest_of_the_message():
     call = commands.read_locally("My boss was awful today. Can you paint me a sunset? I feel tired.")[0]
     assert call.args.brief == "Can you paint me a sunset?"

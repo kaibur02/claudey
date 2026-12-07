@@ -62,6 +62,11 @@ class WriteArgs(Strict):
     mode: Literal["append", "replace"] = "append"
 
 
+class NewAppArgs(Strict):
+    title: Annotated[str, Field(min_length=1, max_length=80)]
+    html: Annotated[str, Field(min_length=1, max_length=200_000)]
+
+
 class Action(Strict):
     schemaVersion: Literal[1] = 1
     type: str
@@ -80,6 +85,7 @@ ACTION_ARGS: dict[str, type[BaseModel]] = {
     "notebook.new": NewNoteArgs,
     "notebook.write": WriteArgs,
     "notebook.undo": UndoArgs,
+    "computer.new": NewAppArgs,
 }
 
 
@@ -202,7 +208,7 @@ class Message(Strict):
 class Artifact(Strict):
     id: str
     projectId: str | None
-    kind: Literal["drawing", "note"]
+    kind: Literal["drawing", "note", "app"]
     title: str
     filename: str
     visibility: Literal["private", "shared"]
@@ -214,6 +220,6 @@ class Artifact(Strict):
 
 
 EXPORTED: list[type[BaseModel]] = [
-    Action, NewCanvasArgs, LayerArgs, StrokesArgs, ShapesArgs, UndoArgs, NewNoteArgs, WriteArgs,
+    Action, NewCanvasArgs, LayerArgs, StrokesArgs, ShapesArgs, UndoArgs, NewNoteArgs, WriteArgs, NewAppArgs,
     Settings, ModeCommand, NewMessage, SessionExchange, CreaturePose, Event, Message, Artifact,
 ]

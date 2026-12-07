@@ -94,6 +94,9 @@ class Tools:
             if info["revision"] != action.expectedRevision:
                 raise WorldError("stale_target", "Target changed since the action was planned", 409,
                                  revision=info["revision"])
+        if app == "computer":
+            digest, size = self.blobs.publish(args["html"].encode(), "text/html")
+            return {"digest": digest, "size": size, "mime": "text/html", "render": (None, None)}
         if app == "notebook":
             if creating:
                 text = ""
@@ -128,10 +131,10 @@ class Tools:
 
     def _commit(self, tx, action: Action, args: dict, prepared: dict, project_id, provenance) -> dict:
         now = self.store.clock.iso()
-        kind = "drawing" if action.type.startswith("paint.") else "note"
-        if action.type in ("paint.new_canvas", "notebook.new"):
+        kind = {"paint": "drawing", "notebook": "note", "computer": "app"}[action.type.split(".", 1)[0]]
+        if action.type in ("paint.new_canvas", "notebook.new", "computer.new"):
             artifact_id, revision = new_id("a"), 1
-            ext = "drawing.json" if kind == "drawing" else "md"
+            ext = {"drawing": "drawing.json", "note": "md", "app": "html"}[kind]
             visibility = args.get("visibility", "shared")
             tx.execute("INSERT INTO artifacts VALUES(?,?,?,?,?,?,?,?,?,?)",
                        (artifact_id, project_id, kind, args["title"], safe_filename(args["title"], ext),

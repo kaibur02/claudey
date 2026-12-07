@@ -272,3 +272,42 @@ def test_accessibility_of_every_screen(browser, daemon):
     problems["settings"] = violations(page)
     context.close()
     assert {screen: found for screen, found in problems.items() if found} == {}
+
+
+BUILT = """<!doctype html><body><canvas id="c"></canvas><p id="out">starting</p><script type="module">
+import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({canvas: document.getElementById('c')});
+renderer.render(new THREE.Scene(), new THREE.PerspectiveCamera());
+const report = ["drawn", typeof THREE.OrbitControls];
+try { parent.document.title; report.push("PARENT-REACHED"); } catch (e) { report.push("parent-blocked"); }
+try { document.cookie; report.push("COOKIE-REACHED"); } catch (e) { report.push("cookie-blocked"); }
+try { await fetch("/v1/world"); report.push("NETWORK-REACHED"); } catch (e) { report.push("network-blocked"); }
+report.push(typeof RTCPeerConnection);
+document.getElementById('out').textContent = report.join(" ");
+</script></body>"""
+
+
+def test_a_built_page_runs_walled_off(browser, tmp_path):
+    from worldd import webapp
+    from worldd.world import World
+
+    first = Daemon(tmp_path)  # creates the data folder
+    first.process.terminate()
+    first.process.wait(timeout=10)
+    world = World(tmp_path)
+    world.tools.apply({"type": "computer.new", "actionId": "e2e:1", "args": {"title": "Wall Test", "html": webapp.tidy(BUILT)}})
+    world.close()
+    daemon = Daemon(tmp_path)
+    context = browser.new_context(viewport={"width": 1200, "height": 800})
+    try:
+        page = context.new_page()
+        sign_in(page, daemon)
+        page.get_by_role("button", name="Gallery").click()
+        page.get_by_role("button", name="Open Wall Test").click()
+        out = page.frame_locator("iframe.app-frame").locator("#out")
+        sync_api.expect(out).to_have_text(
+            "drawn function parent-blocked cookie-blocked network-blocked undefined", timeout=30_000)
+    finally:
+        context.close()
+        daemon.process.terminate()
+        daemon.process.wait(timeout=10)
