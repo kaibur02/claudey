@@ -1,0 +1,774 @@
+"""The authoritative world: time, the creature's behaviour, projects, messages and modes.
+
+Everything is driven by `advance(dt)` against an injectable clock, so headless tests and the daemon
+run the same scheduler. World time (`world_ms`) only advances while the daemon runs and is not
+paused, so powered-off, suspended and paused time produce no ticks.
+"""
+from __future__ import annotations
+
+import json
+import math
+import random
+import secrets
+import shutil
+import time
+from datetime import timedelta
+from pathlib import Path
+
+from . import art, dialogue, room, writing
+from .actions import Tools
+from .artifacts import Blobs
+from .broker import LOCAL, Adapter, Broker
+from .clock import Clock, iso, parse
+from .db import Store, dumps, new_id
+from .errors import WorldError
+from .memory import Memory
+from .presence import Presence
+from .settings import SettingsStore
+
+STEP_MS = 50  # 20 Hz fixed step
+MAX_CATCHUP_MS = 2000
+WALK_SPEED = 0.85  # m/s
+PERSIST_EVERY_MS = 30_000
+MIN_FREE_BYTES = 200 * 1024 * 1024
+REPLY_DELAY_MS = 2500
+MAX_STEP_ATTEMPTS = 3
+EVENT_RETENTION = 20_000
+
+EXPRESSION_BY_ACTIVITY = {"idle": "content", "walk": "content", "sit": "thoughtful", "work": "thoughtful",
+                          "rest": "sleepy", "look": "curious"}
+
+
+class World:
+    def __init__(self, home: Path, clock: Clock | None = None, seed: int | None = None,
+                 adapters: list[Adapter] | None = None, name: str = "Claudey") -> None:
+        self.home = Path(home)
+        self.home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        self.clock = clock or Clock()
+        self.store = Store(self.home / "world.db", self.clock)
+        if not self.store.meta("epoch"):
+            self._create(seed, name)
+        self.blobs = Blobs(self.home / "files")
+        self.tools = Tools(self.store, self.blobs)
+        self.settings = SettingsStore(self.store)
+        self.memory = Memory(self.store)
+        self.broker = Broker(self.store, self.settings, adapters)
+        self.presence = Presence(self.clock)
+        self.seed = int(self.store.meta("seed"))
+        self.state = json.loads(self.store.one("SELECT doc FROM world_state")["doc"])
+        self.store.tick = self.state["tick"]
+        self._last_persist_ms = self.state["world_ms"]
+        self._accumulator = 0.0
+        self.broker.reconcile()
+        self._clear_gesture()
+
+    # --- creation and persistence ------------------------------------------------------------------
+
+    def _create(self, seed: int | None, name: str) -> None:
+        seed = secrets.randbits(48) if seed is None else seed
+        world_id, now = new_id("w"), self.clock.iso()
+        x, z = room.STATIONS["rug"]["stand"]
+        state = {"world_ms": 0, "tick": 0, "decision": 0,
+                 "creature": {"x": x, "z": z, "heading": 0.0, "activity": "idle", "station": "rug", "path": [],
+                              "intent": None, "expression": "happy", "gesture": None, "gestureUntil": 0},
+                 "energy": 0.85, "projectId": None, "nextGoalAt": 12_000, "nextStepAt": 0, "until": 4_000,
+                 "wallArt": None, "easelArt": None, "completed": 0, "sinceReflection": [],
+                 "lastGreetAt": None, "status": "settling in", "decor": []}
+        with self.store.write() as tx:
+            for key, value in (("epoch", new_id("e")), ("seed", str(seed)), ("mode", "running"), ("policy_fence", "0")):
+                tx.execute("INSERT INTO meta VALUES(?,?)", (key, value))
+            tx.execute("INSERT INTO creatures VALUES(?,?,?,?)", (new_id("c"), name, 1, now))
+            tx.execute("INSERT INTO world_state VALUES(1,?,?,?)", (world_id, dumps(state), now))
+
+    def persist(self, tx=None) -> None:
+        self.state["tick"] = self.store.tick
+        with self.store.write() as tx:
+            tx.execute("UPDATE world_state SET doc=?, saved_at=? WHERE id=1", (dumps(self.state), self.clock.iso()))
+        self._last_persist_ms = self.state["world_ms"]
+
+    def close(self) -> None:
+        self.broker.cancel_all("shutdown")
+        self.persist()
+        self.store.close()
+
+    # --- basic facts -------------------------------------------------------------------------------
+
+    @property
+    def mode(self) -> str:
+        return self.store.meta("mode")
+
+    @property
+    def creature(self) -> dict:
+        row = self.store.one("SELECT * FROM creatures")
+        return {"id": row["id"], "name": row["name"], "profileRevision": row["profile_rev"]}
+
+    def rng(self, *scope) -> random.Random:
+        return random.Random(":".join(map(str, (self.seed, *scope))))
+
+    def degraded(self) -> str | None:
+        if self.store.degraded:
+            return self.store.degraded
+        return "disk_low" if shutil.disk_usage(self.home).free < MIN_FREE_BYTES else None
+
+    def pose(self) -> dict:
+        c = self.state["creature"]
+        return {"x": round(c["x"], 3), "z": round(c["z"], 3), "heading": round(c["heading"], 3),
+                "activity": c["activity"], "gesture": c["gesture"], "expression": c["expression"],
+                "station": c["station"], "activeRoute": self.broker.active_provider()}
+
+    def project(self, project_id: str | None = None) -> dict | None:
+        project_id = project_id or self.state["projectId"]
+        row = self.store.one("SELECT * FROM projects WHERE id=?", (project_id,)) if project_id else None
+        if not row:
+            return None
+        plan = json.loads(row["plan"])
+        return {"id": row["id"], "tool": row["tool"], "subject": row["subject"], "title": row["title"],
+                "status": row["status"], "cursor": row["cursor"], "steps": len(plan), "artifactId": row["artifact_id"],
+                "evidence": json.loads(row["evidence"]), "plan": plan, "updatedAt": row["updated_at"]}
+
+    def summary(self) -> dict:
+        project = self.project()
+        if project:
+            del project["plan"]
+        saved = self.store.one("SELECT saved_at FROM world_state")["saved_at"]
+        return {"mode": self.mode, "observed": self.presence.observed, "status": self.state["status"],
+                "energy": round(self.state["energy"], 2), "project": project, "wallArt": self.state["wallArt"],
+                "easelArt": self.state["easelArt"], "decor": self.state["decor"], "lastSavedAt": saved,
+                "degraded": self.degraded(),
+                "unread": self.store.one("SELECT COUNT(*) AS n FROM messages WHERE role='creature' AND read_at IS NULL")["n"]}
+
+    def snapshot(self) -> dict:
+        with self.store.write() as tx:  # cursor and state from the same transaction
+            epoch = self.store.meta("epoch")
+            seq = tx.one("SELECT COALESCE(MAX(seq),0) AS s FROM events WHERE epoch=?", (epoch,))["s"]
+            easel = self._artifact_revision(self.state["easelArt"])
+            wall = self._artifact_revision(self.state["wallArt"])
+            return {"schemaVersion": 1, "epoch": epoch, "seq": seq, "tick": self.store.tick,
+                    "creature": self.creature, "pose": self.pose(), "room": room.describe(),
+                    "easelRevision": easel, "wallRevision": wall, **self.summary()}
+
+    def events_after(self, epoch: str, after: int, limit: int = 500) -> dict:
+        current = self.store.meta("epoch")
+        bounds = self.store.one("SELECT COALESCE(MIN(seq),0) AS lo, COALESCE(MAX(seq),0) AS hi FROM events WHERE epoch=?",
+                                (current,))
+        if epoch != current or after > bounds["hi"] or (bounds["lo"] and after < bounds["lo"] - 1):
+            return {"resync": True, "epoch": current, "events": []}
+        rows = self.store.all("SELECT * FROM events WHERE epoch=? AND seq>? ORDER BY seq LIMIT ?", (current, after, limit))
+        return {"resync": False, "epoch": current, "events": [
+            {"schemaVersion": 1, "epoch": r["epoch"], "seq": r["seq"], "tick": r["tick"], "type": r["type"],
+             "at": r["at"], "data": json.loads(r["data"])} for r in rows]}
+
+    def _artifact_revision(self, artifact_id: str | None) -> int:
+        row = self.store.one("SELECT revision FROM artifacts WHERE id=?", (artifact_id,)) if artifact_id else None
+        return row["revision"] if row else 0
+
+    def _status(self, text: str) -> None:
+        if self.state["status"] != text:
+            self.state["status"] = text
+            with self.store.write() as tx:
+                self.persist()
+                tx.emit("creature.status", {"status": text, "activity": self.state["creature"]["activity"]})
+
+    # --- the scheduler -----------------------------------------------------------------------------
+
+    def advance(self, seconds: float) -> None:
+        """Move the world forward by `seconds` of running time."""
+        change = self.presence.poll()
+        if change:
+            self._observation(change)
+        if self.mode != "running" or self.degraded():
+            return
+        self._collect_jobs()
+        total = seconds * 1000
+        # While moving, use the fixed step; otherwise jump straight to the next due moment.
+        while total > 0 and self.mode == "running":
+            step = min(total, STEP_MS) if self._moving() else min(total, max(STEP_MS, self._due_in_ms()))
+            self.state["world_ms"] += int(step)
+            self.store.tick += max(1, int(step / STEP_MS))
+            self._update(step)
+            total -= step
+        if self.state["world_ms"] - self._last_persist_ms >= PERSIST_EVERY_MS:
+            self.persist()
+
+    def next_wake_seconds(self) -> float:
+        if self.mode != "running":
+            return 1.0 if self.presence.observed or self.presence.leases else 30.0
+        if self._moving() or self.presence.observed:
+            return STEP_MS / 1000
+        if self.broker.handles:
+            return 0.25
+        return min(30.0, max(STEP_MS, self._due_in_ms()) / 1000)
+
+    def _moving(self) -> bool:
+        c = self.state["creature"]
+        return c["activity"] == "walk" or c["gesture"] is not None
+
+    def _due_in_ms(self) -> float:
+        s, now = self.state, self.state["world_ms"]
+        c = s["creature"]
+        if c["activity"] in ("work", "sit"):
+            due = [s["nextStepAt"]]
+        elif c["activity"] == "idle":
+            due = [s["until"]] if s["projectId"] else [s["until"], s["nextGoalAt"]]
+        else:
+            due = [s["until"]]
+        replies = self.store.one("SELECT 1 FROM messages WHERE role='owner' AND status IN ('queued','deferred')")
+        if replies:
+            due.append(now + 500)
+        return max(0, min(due) - now)
+
+    def _update(self, dt_ms: float) -> None:
+        s, c, now = self.state, self.state["creature"], self.state["world_ms"]
+        self._energy(dt_ms)
+        self._answer_messages()
+        if c["gesture"]:
+            # A greeting holds the animation layer; the logical step resumes where it was.
+            s["nextStepAt"] += int(dt_ms)
+            s["until"] += int(dt_ms)
+            if now >= c["gestureUntil"]:
+                self._clear_gesture()
+            return
+        activity = c["activity"]
+        if activity == "walk":
+            self._walk(dt_ms / 1000)
+        elif activity in ("work", "sit"):
+            if now >= s["nextStepAt"]:
+                self._work_step()
+        elif activity in ("look", "rest"):
+            if now >= s["until"] and (activity == "look" or s["energy"] > 0.6):
+                c["activity"], c["expression"] = "idle", "content"
+                s["until"] = now + 3000
+                self._status("pottering about")
+        else:
+            self._idle()
+
+    def _energy(self, dt_ms: float) -> None:
+        activity = self.state["creature"]["activity"]
+        per_hour = {"rest": 2.4, "work": -0.45, "sit": -0.35, "walk": -0.25}.get(activity, 0.05)
+        self.state["energy"] = min(1.0, max(0.05, self.state["energy"] + per_hour * dt_ms / 3_600_000))
+
+    def _idle(self) -> None:
+        s, now = self.state, self.state["world_ms"]
+        if now < s["until"]:
+            return
+        if s["projectId"]:
+            self._resume_project()
+        elif now >= s["nextGoalAt"]:
+            self._decide()
+        else:
+            rng = self.rng("potter", now)
+            if s["energy"] < 0.3:
+                self._go("cushion", "rest", "heading to the cushion for a nap")
+            else:
+                spot, intent, text = rng.choices(
+                    [("window", "look", "going to look out of the window"), ("shelf", "look", "browsing the bookshelf"),
+                     ("rug", "idle", "wandering to the rug"), ("cushion", "rest", "off to flop on the cushion"),
+                     (None, "idle", "pottering about")], [3, 2, 2, 1, 3])[0]
+                if spot:
+                    self._go(spot, intent, text)
+                else:
+                    s["until"] = now + rng.randint(15_000, 45_000)
+                    s["creature"]["expression"] = rng.choice(["content", "happy", "curious"])
+                    self._status("pottering about")
+
+    def _go(self, station: str, intent: str, status: str) -> None:
+        c = self.state["creature"]
+        waypoints = room.path((c["x"], c["z"]), station)
+        if waypoints is None:
+            self.state["until"] = self.state["world_ms"] + 20_000
+            self._status(f"couldn't reach the {room.STATIONS[station]['label']}, trying something else")
+            return
+        c.update(activity="walk", path=[list(p) for p in waypoints], station=station, intent=intent,
+                 expression="content")
+        self._status(status)
+
+    def _walk(self, dt: float) -> None:
+        c = self.state["creature"]
+        budget = WALK_SPEED * dt
+        while c["path"] and budget > 0:
+            tx, tz = c["path"][0]
+            dx, dz = tx - c["x"], tz - c["z"]
+            distance = math.hypot(dx, dz)
+            if distance > 1e-6:
+                c["heading"] = math.atan2(dx, dz)
+            if distance <= budget:
+                c["x"], c["z"] = tx, tz
+                c["path"].pop(0)
+                budget -= distance
+            else:
+                c["x"] += dx / distance * budget
+                c["z"] += dz / distance * budget
+                budget = 0
+        if not c["path"]:
+            self._arrive()
+
+    def _arrive(self) -> None:
+        s, c, now = self.state, self.state["creature"], self.state["world_ms"]
+        station, intent = c["station"], c["intent"]
+        c["heading"] = room.facing(station)
+        if intent in ("work", "sit"):
+            c["activity"], c["expression"] = intent, "thoughtful"
+            s["nextStepAt"] = now + 3000
+            project = self.project()
+            self._status(f"{'painting' if intent == 'work' else 'writing'} “{project['title']}”" if project else "working")
+        elif intent == "rest":
+            c["activity"], c["expression"] = "rest", "sleepy"
+            s["until"] = now + 90_000
+            self._status("napping on the cushion")
+        elif intent == "look":
+            c["activity"], c["expression"] = "look", "curious"
+            s["until"] = now + 20_000
+            self._status("looking out of the window" if station == "window" else "reading the spines on the shelf")
+        else:
+            c["activity"], c["expression"] = "idle", "content"
+            s["until"] = now + 12_000
+            self._status("pottering about")
+        self.persist()
+
+    # --- choosing what to do -------------------------------------------------------------------------
+
+    def candidates(self) -> list[dict]:
+        """Rank candidate goals from traits, energy, novelty, learned preferences and a seeded nudge."""
+        traits = self.settings.doc.personality
+        preferences = self.memory.preferences()
+        energy = self.state["energy"]
+        rng = self.rng("decide", self.state["decision"])
+        recent = [(r["tool"], r["subject"]) for r in
+                  self.store.all("SELECT tool, subject FROM projects ORDER BY rowid DESC LIMIT 4")]
+        out = []
+        for tool, subjects, base in (("paint", art.SUBJECTS, 0.5 + 0.2 * traits.playfulness),
+                                     ("notebook", writing.KINDS, 0.5 + 0.2 * traits.calm)):
+            tool_recent = sum(1 for t, _ in recent[:2] if t == tool)
+            for subject in subjects:
+                factors = {
+                    "trait": base,
+                    "preference": 0.7 * preferences.get(f"tool:{tool}", 0) + 0.8 * preferences.get(f"subject:{subject}", 0),
+                    "novelty": traits.curiosity * (0.35 if all(s != subject for _, s in recent) else -0.25),
+                    "variety": -0.15 * tool_recent,
+                    "tired": -0.5 if energy < 0.25 else 0.0,
+                    "whim": rng.uniform(0, 0.45),
+                }
+                out.append({"tool": tool, "subject": subject, "score": round(sum(factors.values()), 3),
+                            "factors": {k: round(v, 3) for k, v in factors.items()}})
+        out.append({"tool": "rest", "subject": "nap", "factors": {"tired": round(2.6 * (0.55 - energy), 3)},
+                    "score": round(2.6 * (0.55 - energy), 3)})
+        return sorted(out, key=lambda item: item["score"], reverse=True)
+
+    def _decide(self) -> None:
+        started = time.monotonic()
+        s, now = self.state, self.state["world_ms"]
+        _, fallback = self.broker.resolve("planning")
+        ranked = self.candidates()
+        best = ranked[0]
+        top = max((k for k in best["factors"] if k != "whim"), key=lambda k: best["factors"][k], default="whim")
+        reason = f"{best['tool']}:{best['subject']} (mostly {top})" + (f"; local fallback: {fallback}" if fallback else "")
+        s["decision"] += 1
+        interval = self.settings.doc.activity.goalIntervalSec * 1000
+        s["nextGoalAt"] = now + int(interval * self.rng("jitter", s["decision"]).uniform(0.8, 1.2))
+        with self.store.write():
+            self.broker.record_run("planning", LOCAL, reason, "succeeded", int((time.monotonic() - started) * 1000))
+            if best["tool"] != "rest":
+                self._start_project(best, ranked[1:4])
+            self.persist()
+        if best["tool"] == "rest":
+            self._go("cushion", "rest", "feeling sleepy, heading to the cushion")
+        else:
+            self._resume_project()
+
+    def _start_project(self, choice: dict, runners_up: list[dict]) -> str:
+        tool, subject = choice["tool"], choice["subject"]
+        rng = self.rng("project", self.state["decision"])
+        preferences = self.memory.preferences()
+        if tool == "paint":
+            title, steps, choices = art.plan(rng, subject, preferences)
+        else:
+            title, steps, choices = writing.plan(rng, subject, self._writing_context())
+        evidence = {"factors": choice["factors"], "score": choice["score"], "choices": choices,
+                    "alternatives": [f"{c['tool']}:{c['subject']}" for c in runners_up],
+                    "memories": self.memory.evidence(f"tool:{tool}") + self.memory.evidence(f"subject:{subject}")}
+        project_id, now = new_id("p"), self.clock.iso()
+        with self.store.write() as tx:
+            tx.execute("INSERT INTO projects VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                       (project_id, tool, subject, title, "active", dumps(steps), 0, dumps(evidence), None, 0, now, now))
+            self.state["projectId"] = project_id
+            if tool == "paint":
+                self.state["easelArt"] = None
+            self.persist()
+            tx.emit("project.started", {"projectId": project_id, "tool": tool, "title": title})
+        return project_id
+
+    def _writing_context(self) -> dict:
+        local = self.clock.utc().astimezone()
+        part = "night" if local.hour < 5 or local.hour >= 21 else "morning" if local.hour < 12 else \
+            "afternoon" if local.hour < 18 else "evening"
+        last = self.store.one("SELECT title FROM projects WHERE status='done' ORDER BY updated_at DESC, rowid DESC LIMIT 1")
+        heard = self.memory.recent(1, "heard")
+        return {"part_of_day": part, "date": local.strftime("%d %B"), "energy": self.state["energy"],
+                "last_work": last["title"] if last else None,
+                "heard": heard[0]["text"][:80] if heard else None, "subjects": list(art.SUBJECTS.values())}
+
+    def _resume_project(self) -> None:
+        project = self.project()
+        if not project or project["status"] != "active":
+            self.state["projectId"] = None
+            return
+        station, intent, verb = (("easel", "work", "paint") if project["tool"] == "paint" else ("desk", "sit", "write"))
+        c = self.state["creature"]
+        if c["station"] == station and not c["path"]:
+            self._arrive_at_work(intent)
+        else:
+            self._go(station, intent, f"off to the {room.STATIONS[station]['label']} to {verb} “{project['title']}”")
+
+    def _arrive_at_work(self, intent: str) -> None:
+        self.state["creature"]["intent"] = intent
+        self._arrive()
+
+    # --- making things ----------------------------------------------------------------------------
+
+    def _work_step(self) -> None:
+        s = self.state
+        s["nextStepAt"] = s["world_ms"] + self.settings.doc.activity.workStepSec * 1000
+        project = self.project()
+        if not project or project["status"] != "active":
+            self._finish_pose()
+            return
+        if any(job["projectId"] == project["id"] for _, job in self.broker.handles.values()):
+            return  # waiting for a delegated step
+        if project["cursor"] >= project["steps"]:
+            self._complete(project)
+            return
+        adapter, fallback = self.broker.resolve("creative_design")
+        if adapter.id != LOCAL and project["cursor"] > 0 and self._delegate(adapter, project):
+            return
+        self._local_step(project, fallback)
+
+    def _action_for(self, project: dict, step: dict) -> dict:
+        creating = step["type"] in ("paint.new_canvas", "notebook.new")
+        artifact = None if creating else project["artifactId"]
+        return {"type": step["type"], "actionId": f"{project['id']}:{project['cursor']}", "targetId": artifact,
+                "expectedRevision": self._artifact_revision(artifact), "args": step["args"]}
+
+    def _advance_cursor(self, project: dict):
+        def after(tx, result):
+            tx.execute("UPDATE projects SET cursor=cursor+1, attempts=0, artifact_id=?, updated_at=? WHERE id=?",
+                       (result["artifactId"], self.clock.iso(), project["id"]))
+        return after
+
+    def _local_step(self, project: dict, fallback: str | None) -> None:
+        started = time.monotonic()
+        step = project["plan"][project["cursor"]]
+        reason = f"{step['label']} for “{project['title']}”" + (f"; local fallback: {fallback}" if fallback else "")
+        try:
+            result = self.tools.apply(self._action_for(project, step), project_id=project["id"],
+                                      after=self._advance_cursor(project))
+        except (WorldError, OSError) as exc:
+            self._step_failed(project, reason, getattr(exc, "code", "io_error"))
+            return
+        self.broker.record_run("creative_design", LOCAL, reason, "succeeded", int((time.monotonic() - started) * 1000))
+        self._after_step(project, result, step["label"])
+
+    def _after_step(self, project: dict, result: dict, label: str) -> None:
+        if project["tool"] == "paint":
+            self.state["easelArt"] = result["artifactId"]
+        self._status(f"{label} on “{project['title']}”")
+        self.persist()
+
+    def _step_failed(self, project: dict, reason: str, code: str) -> None:
+        """Cap attempts, back off, then set the project aside. The last good revision stays."""
+        self.broker.record_run("creative_design", LOCAL, f"{reason}: {code}", "failed", 0)
+        with self.store.write() as tx:
+            tx.execute("UPDATE projects SET attempts=attempts+1, updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
+            attempts = tx.one("SELECT attempts FROM projects WHERE id=?", (project["id"],))["attempts"]
+            if attempts >= MAX_STEP_ATTEMPTS:
+                tx.execute("UPDATE projects SET status='deferred' WHERE id=?", (project["id"],))
+                self.state["projectId"] = None
+                tx.emit("project.deferred", {"projectId": project["id"], "reason": code})
+        self.state["nextStepAt"] = self.state["world_ms"] + 30_000 * attempts
+        if attempts >= MAX_STEP_ATTEMPTS:
+            self._finish_pose()
+
+    def _delegate(self, adapter: Adapter, project: dict) -> bool:
+        """Ask an eligible external adapter for the next actions. Falls back to local rules when refused."""
+        allowed = (["paint.add_strokes", "paint.add_shapes", "paint.add_layer"] if project["tool"] == "paint"
+                   else ["notebook.write"])
+        try:
+            job = self.broker.admit(adapter, "creative_design", project_id=project["id"],
+                                    target_id=project["artifactId"],
+                                    expected_revision=self._artifact_revision(project["artifactId"]))
+        except WorldError as exc:
+            self._local_step(project, exc.code)
+            return True
+        # Only allowlisted, non-private context leaves the daemon.
+        self.broker.start(job, {"schemaVersion": 1, "role": "creative_design", "projectId": project["id"],
+                                "deadlineMs": job["deadlineMs"], "allowedActions": allowed,
+                                "context": {"tool": project["tool"], "title": project["title"],
+                                            "step": project["plan"][project["cursor"]]["label"]}})
+        self._status(f"thinking about “{project['title']}” with {adapter.label}")
+        return True
+
+    def _collect_jobs(self) -> None:
+        for job, result in self.broker.poll():
+            project = self.project(job["projectId"])
+            status, reason, usage = result.get("status", "failed"), result.get("reason", ""), result.get("usage")
+            if status == "succeeded" and project and project["status"] == "active":
+                try:
+                    self._commit_delegated(job, project, result)
+                    reason = "applied"
+                except WorldError as exc:
+                    status, reason = ("cancelled" if exc.code == "fenced" else "failed"), exc.code
+            self.broker.finish(job, status, reason or status, usage)
+
+    def _commit_delegated(self, job: dict, project: dict, result: dict) -> None:
+        proposed = result.get("actions")
+        if not isinstance(proposed, list) or not 1 <= len(proposed) <= 4:
+            raise WorldError("malformed_output", "Adapter proposed no usable actions")
+        allowed = ({"paint.add_strokes", "paint.add_shapes", "paint.add_layer"} if project["tool"] == "paint"
+                   else {"notebook.write"})
+        guard = self.broker.guard(job)
+        with self.store.write():
+            revision = job["expectedRevision"]
+            for index, item in enumerate(proposed):
+                if not isinstance(item, dict):
+                    raise WorldError("malformed_output", "Action must be an object")
+                committed = self.tools.apply(
+                    {"type": item.get("type"), "args": item.get("args"), "actionId": f"{job['attemptId']}:{index}",
+                     "targetId": job["targetId"], "expectedRevision": revision},
+                    project_id=project["id"], allowed=allowed, provenance=job["route"], guard=guard,
+                    after=self._advance_cursor(project) if index == 0 else None)
+                revision = committed["version"]
+        self._after_step(project, committed, "applied a suggestion")
+
+    def _finish_pose(self) -> None:
+        c = self.state["creature"]
+        c["activity"], c["expression"] = "idle", "content"
+        self.state["until"] = self.state["world_ms"] + 8000
+        self._status("pottering about")
+
+    def _complete(self, project: dict) -> None:
+        s = self.state
+        traits = self.settings.doc.personality
+        rng = self.rng("complete", project["id"], s["completed"])
+        kind = "drawing" if project["tool"] == "paint" else "note"
+        visibility = self.store.one("SELECT visibility FROM artifacts WHERE id=?", (project["artifactId"],))["visibility"]
+        share_chance = traits.sociability * (0.4 if self.presence.observed else 0.95)
+        share = visibility == "shared" and rng.random() < share_chance
+        verb = "painted" if kind == "drawing" else "wrote"
+        with self.store.write() as tx:
+            tx.execute("UPDATE projects SET status='done', updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
+            memory_id = self.memory.add(
+                "episode", f"I {verb} “{project['title']}” ({project['subject']}).",
+                tags=[project["tool"], project["subject"]], private=visibility == "private")
+            s["completed"] += 1
+            s["sinceReflection"].append(memory_id)
+            s["projectId"] = None
+            if kind == "drawing":
+                s["wallArt"] = project["artifactId"]
+                s["easelArt"] = project["artifactId"]
+            if share:
+                body = rng.choice([f"I {verb} “{project['title']}” while I was thinking. Want to see?",
+                                   f"Look! I finished “{project['title']}”.",
+                                   f"I left “{project['title']}” for you."])
+                self._insert_message(tx, "creature", body, [project["artifactId"]], None, None, "delivered")
+            tx.emit("project.completed", {"projectId": project["id"], "title": project["title"],
+                                          "artifactId": project["artifactId"], "shared": share})
+            self.persist()
+        self._reflect()
+        c = s["creature"]
+        c["activity"], c["expression"] = "idle", "proud"
+        c["heading"] = 0.0
+        self._gesture("cheer", 2200, "proud")
+        s["until"] = s["world_ms"] + 12_000
+        self._status(f"finished “{project['title']}”")
+
+    def _reflect(self) -> None:
+        s = self.state
+        if len(s["sinceReflection"]) < self.settings.doc.memory.reflectEveryProjects:
+            return
+        started = time.monotonic()
+        marks = ",".join("?" * len(s["sinceReflection"]))
+        rows = self.store.all(f"SELECT id, tags FROM memories WHERE id IN ({marks})", s["sinceReflection"])
+        if rows:
+            counts: dict[str, int] = {}
+            for row in rows:
+                tool = json.loads(row["tags"])[0]
+                counts[tool] = counts.get(tool, 0) + 1
+            made = ", ".join(f"{n} {'pictures' if t == 'paint' else 'pieces of writing'}" for t, n in sorted(counts.items()))
+            self.memory.add("reflection", f"Lately I made {made}.", sources=[r["id"] for r in rows], confidence=0.6)
+            self.broker.record_run("reflection", LOCAL, f"looked back over {len(rows)} finished things",
+                                   "succeeded", int((time.monotonic() - started) * 1000))
+        s["sinceReflection"] = []
+        self.memory.prune(self.settings.doc.memory.retentionDays)
+        self.persist()
+
+    # --- visits ------------------------------------------------------------------------------------
+
+    def _gesture(self, name: str, duration_ms: int, expression: str) -> None:
+        c = self.state["creature"]
+        c.update(gesture=name, gestureUntil=self.state["world_ms"] + duration_ms, expression=expression)
+
+    def _clear_gesture(self) -> None:
+        c = self.state["creature"]
+        if c["gesture"]:
+            c.update(gesture=None, gestureUntil=0, expression=EXPRESSION_BY_ACTIVITY[c["activity"]])
+
+    def _observation(self, change: str) -> None:
+        with self.store.write() as tx:
+            if change == "left":
+                tx.emit("visit.left", {})
+                return
+            presence = self.settings.doc.presence
+            last = self.state["lastGreetAt"]
+            due = not last or (self.clock.utc() - parse(last)).total_seconds() >= presence.greetCooldownSec
+            greet = presence.greet and due
+            if greet:
+                self.state["lastGreetAt"] = self.clock.iso()
+                if self.mode == "running":
+                    self._gesture("wave", 2800, "happy")
+            unread = tx.one("SELECT COUNT(*) AS n FROM messages WHERE role='creature' AND read_at IS NULL")["n"]
+            tx.emit("visit.arrived", {"greet": greet, "unread": unread,
+                                      "text": f"{self.creature['name']} waves hello." if greet else None})
+            self.persist()
+
+    # --- messages ----------------------------------------------------------------------------------
+
+    def _insert_message(self, tx, role, body, artifact_ids, reply_to, client_id, status) -> dict:
+        message = {"id": new_id("msg"), "role": role, "body": body, "artifactIds": artifact_ids, "replyTo": reply_to,
+                   "status": status, "at": self.clock.iso(), "readAt": None}
+        tx.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?)",
+                   (message["id"], role, body, dumps(artifact_ids), reply_to, client_id, status, message["at"], None))
+        tx.emit("message.created", {"message": message})
+        return message
+
+    def post_message(self, body: str, artifact_ids: list[str], client_id: str | None = None) -> dict:
+        body = body.strip()
+        if not body:
+            raise WorldError("empty_message", "Message is empty")
+        for artifact_id in artifact_ids:
+            if not self.store.one("SELECT 1 FROM artifacts WHERE id=?", (artifact_id,)):
+                raise WorldError("unknown_artifact", "Attachment does not exist")
+        status = "queued" if self.mode == "running" else "deferred"
+        with self.store.write() as tx:
+            return self._insert_message(tx, "owner", body, artifact_ids, None, client_id, status)
+
+    def _answer_messages(self) -> None:
+        row = self.store.one("SELECT * FROM messages WHERE role='owner' AND status IN ('queued','deferred') "
+                             "ORDER BY rowid LIMIT 1")
+        if not row or (self.clock.utc() - parse(row["at"])).total_seconds() * 1000 < REPLY_DELAY_MS:
+            return
+        started = time.monotonic()
+        _, fallback = self.broker.resolve("dialogue")
+        last = self.store.one("SELECT title, tool, subject FROM projects WHERE status='done' "
+                              "ORDER BY updated_at DESC, rowid DESC LIMIT 1")
+        context = {"name": self.creature["name"], "energy": self.state["energy"], "doing": self.state["status"],
+                   "last_work": last["title"] if last else None,
+                   "last_keys": {f"tool:{last['tool']}": 1, f"subject:{last['subject']}": 1} if last else {}}
+        text, intent, deltas, expression = dialogue.reply(self.rng("reply", row["id"]), row["body"], context)
+        with self.store.write() as tx:
+            self.memory.add("heard", row["body"][:300], tags=[intent], provenance=f"owner message {row['id']}",
+                            private=True, preferences=deltas)
+            self._insert_message(tx, "creature", text, [], row["id"], None, "delivered")
+            tx.execute("UPDATE messages SET status='answered' WHERE id=?", (row["id"],))
+            tx.emit("message.updated", {"id": row["id"], "status": "answered"})
+            self.broker.record_run("dialogue", LOCAL, f"reply ({intent})" + (f"; local fallback: {fallback}" if fallback else ""),
+                                   "succeeded", int((time.monotonic() - started) * 1000))
+        if intent == "wish":
+            # A suggestion brings the next decision forward; it does not take over the one underway.
+            self.state["nextGoalAt"] = min(self.state["nextGoalAt"], self.state["world_ms"] + 20_000)
+        c = self.state["creature"]
+        if not c["gesture"] and c["activity"] != "walk":
+            self._gesture("think" if expression == "thoughtful" else "cheer" if expression == "excited" else "wave", 1600, expression)
+
+    def messages(self, before: int | None = None, limit: int = 50) -> dict:
+        rows = self.store.all("SELECT rowid AS cursor, * FROM messages WHERE rowid < ? ORDER BY rowid DESC LIMIT ?",
+                              (before or 2**62, min(limit, 200)))
+        items = [{"id": r["id"], "role": r["role"], "body": r["body"], "artifactIds": json.loads(r["artifact_ids"]),
+                  "replyTo": r["reply_to"], "status": r["status"], "at": r["at"], "readAt": r["read_at"]}
+                 for r in reversed(rows)]
+        return {"messages": items, "nextCursor": rows[-1]["cursor"] if len(rows) == min(limit, 200) else None}
+
+    def mark_read(self, message_id: str) -> None:
+        with self.store.write() as tx:
+            row = tx.one("SELECT role, read_at FROM messages WHERE id=?", (message_id,))
+            if not row:
+                raise WorldError("not_found", "No such message", 404)
+            if row["role"] == "creature" and not row["read_at"]:
+                tx.execute("UPDATE messages SET read_at=?, status='read' WHERE id=?", (self.clock.iso(), message_id))
+                tx.emit("message.updated", {"id": message_id, "status": "read"})
+
+    # --- artifacts -----------------------------------------------------------------------------------
+
+    def artifacts(self) -> list[dict]:
+        rows = self.store.all("SELECT a.*, v.digest, v.size, p.status AS project_status FROM artifacts a "
+                              "JOIN artifact_versions v ON v.artifact_id=a.id AND v.revision=a.revision "
+                              "LEFT JOIN projects p ON p.id=a.project_id ORDER BY a.updated_at DESC, a.rowid DESC")
+        return [{"id": r["id"], "projectId": r["project_id"], "kind": r["kind"], "title": r["title"],
+                 "filename": r["filename"], "visibility": r["visibility"], "revision": r["revision"],
+                 "digest": r["digest"], "size": r["size"], "provenance": r["provenance"], "updatedAt": r["updated_at"],
+                 "inProgress": r["project_status"] == "active"} for r in rows]
+
+    # --- settings and modes ----------------------------------------------------------------------------
+
+    def patch_settings(self, tx, patch: dict, if_match: str | None) -> dict:
+        rev, new, old = self.settings.patch(tx, patch, if_match, set(self.broker.adapters))
+        tx.audit("settings.changed", {"rev": rev, "keys": sorted(patch)})
+        tx.emit("settings.changed", {"revision": rev})
+        if new.activity != old.activity:
+            interval = new.activity.goalIntervalSec * 1000
+            self.state["nextGoalAt"] = min(self.state["nextGoalAt"], self.state["world_ms"] + interval)
+            self.state["nextStepAt"] = min(self.state["nextStepAt"],
+                                           self.state["world_ms"] + new.activity.workStepSec * 1000)
+        # Revoked permission stops affected work now; a mere route change lets it finish.
+        self.broker.cancel_all("permission_revoked", only=self.broker.revoked)
+        return {"revision": rev, "settings": new.model_dump()}
+
+    def _set_mode(self, mode: str, kind: str) -> dict:
+        operation = new_id("op")
+        with self.store.write() as tx:
+            tx.execute("UPDATE meta SET value=? WHERE key='mode'", (mode,))
+            tx.audit(f"mode.{kind}", {"mode": mode})
+            tx.emit("mode.changed", {"mode": mode, "operationId": operation})
+            cancelled = self.broker.cancel_all(kind) if mode != "running" else 0
+            tx.execute("INSERT INTO operations VALUES(?,?,?,?,?)",
+                       (operation, kind, "done", dumps({"cancelledJobs": cancelled, "mode": mode}), self.clock.iso()))
+            self.persist()
+        return {"operationId": operation, "mode": mode, "cancelledJobs": cancelled}
+
+    def pause(self) -> dict:
+        if self.mode == "stopped":
+            raise WorldError("stopped", "Reset the stop latch first", 409)
+        return self._set_mode("paused", "pause")
+
+    def stop(self) -> dict:
+        return self._set_mode("stopped", "stop")
+
+    def reset_stop(self) -> dict:
+        if self.mode != "stopped":
+            raise WorldError("not_stopped", "The world is not stopped", 409)
+        return self._set_mode("paused", "reset_stop")
+
+    def resume(self) -> dict:
+        if self.mode == "stopped":
+            raise WorldError("stopped", "Reset the stop latch first", 409)
+        return self._set_mode("running", "resume")
+
+    def operation(self, operation_id: str) -> dict:
+        row = self.store.one("SELECT * FROM operations WHERE id=?", (operation_id,))
+        if not row:
+            raise WorldError("not_found", "No such operation", 404)
+        return {"id": row["id"], "kind": row["kind"], "status": row["status"], "at": row["at"], **json.loads(row["detail"])}
+
+    def runs(self, limit: int = 50) -> list[dict]:
+        rows = self.store.all("SELECT * FROM runs ORDER BY rowid DESC LIMIT ?", (min(limit, 200),))
+        return [{"id": r["id"], "role": r["role"], "route": r["route"], "reason": r["reason"], "status": r["status"],
+                 "durationMs": r["duration_ms"], "usage": json.loads(r["usage"]),
+                 "settingsRevision": r["settings_rev"], "at": r["at"]} for r in rows]
+
+    def housekeeping(self) -> None:
+        epoch = self.store.meta("epoch")
+        with self.store.write() as tx:
+            top = tx.one("SELECT COALESCE(MAX(seq),0) AS s FROM events WHERE epoch=?", (epoch,))["s"]
+            tx.execute("DELETE FROM events WHERE epoch != ? OR seq <= ?", (epoch, top - EVENT_RETENTION))
+            cutoff = iso(self.clock.utc() - timedelta(days=30))
+            tx.execute("DELETE FROM runs WHERE at < ?", (cutoff,))
+            tx.execute("DELETE FROM sessions WHERE expires_at < ?", (self.clock.iso(),))
+        self.blobs.reap(self.store)
