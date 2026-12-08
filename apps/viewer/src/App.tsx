@@ -140,7 +140,8 @@ function World() {
   const changeSound = (display: Partial<SettingsDoc["settings"]["display"]>) => {
     setSettings((doc) => doc && { ...doc, settings: { ...doc.settings, display: { ...doc.settings.display, ...display } } });
     saving.current = saving.current.then(loadSettings)
-      .then((doc) => mutate("PATCH", "/v1/settings", { display }, { "If-Match": doc.etag })).then(refresh, refresh);
+      .then((doc) => mutate("PATCH", "/v1/settings", { display }, { "If-Match": doc.etag })).then(refresh, refresh)
+      .catch(() => {}); // a dropped connection must not stop later changes being saved
   };
 
   const reducedMotion = useReducedMotion(settings?.settings.display.reducedMotion ?? "system");

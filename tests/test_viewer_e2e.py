@@ -481,6 +481,7 @@ def test_the_easel_and_computer_open_a_shelf_of_past_work(browser, tmp_path):
             items.last.click()
             sync_api.expect(items.last).to_have_attribute("aria-current", "true")
             sync_api.expect(page.locator("dialog h2")).to_have_text(items.last.locator(".name").inner_text())
+            assert not violations(page), spot
             if os.environ.get("CLAUDEY_SHOTS"):
                 items.first.click()
                 page.wait_for_timeout(800)
@@ -494,6 +495,8 @@ def test_the_easel_and_computer_open_a_shelf_of_past_work(browser, tmp_path):
         page.get_by_role("button", name="Sound", exact=True).click()
         if os.environ.get("CLAUDEY_SHOTS"):
             page.screenshot(path=f"{os.environ['CLAUDEY_SHOTS']}/sound.png")
+        sync_api.expect(page.get_by_role("group", name="Sound")).to_contain_text("Morning window")
+        assert not violations(page)
         assert not problems
     finally:
         context.close()

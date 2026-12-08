@@ -44,7 +44,8 @@ uv pip install --quiet --python "$release.new/venv/bin/python" --require-hashes 
 uv pip install --quiet --python "$release.new/venv/bin/python" --no-deps "$work"/*.whl
 # A broken map or character pack stops the install here, before it replaces the working release.
 "$release.new/venv/bin/python" -I -c 'from worldd import characters, room, soundtrack
-assert not soundtrack.listing(None)["problems"], "assets/music/tracks.json is broken"
+found = soundtrack.listing(None)
+assert found["tracks"] and not found["problems"], "assets/music/tracks.json is missing or broken"
 for pack in characters.packs().values():
     room.Map(room.document(), pack["navRadius"])'
 cp -r "$repo/apps/viewer/dist" "$release.new/viewer"
