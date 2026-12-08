@@ -200,7 +200,9 @@
       "proud",
       "sleepy",
       "content",
-      "wink"
+      "wink",
+      "sad",
+      "angry"
      ],
      "title": "Expression",
      "type": "string"
@@ -370,6 +372,49 @@
     "data"
    ],
    "title": "Event",
+   "type": "object"
+  },
+  "Feelings": {
+   "additionalProperties": false,
+   "description": "Strong feelings, used only while `intense` is ticked (worldd/mood.py).",
+   "properties": {
+    "anger": {
+     "default": 0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Anger",
+     "type": "number"
+    },
+    "excitement": {
+     "default": 0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Excitement",
+     "type": "number"
+    },
+    "joy": {
+     "default": 0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Joy",
+     "type": "number"
+    },
+    "sadness": {
+     "default": 0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Sadness",
+     "type": "number"
+    },
+    "silliness": {
+     "default": 0,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Silliness",
+     "type": "number"
+    }
+   },
+   "title": "Feelings",
    "type": "object"
   },
   "LayerArgs": {
@@ -676,11 +721,54 @@
      "title": "Calm",
      "type": "number"
     },
+    "chattiness": {
+     "default": 0.5,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Chattiness",
+     "type": "number"
+    },
+    "cheekiness": {
+     "default": 0.25,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Cheekiness",
+     "type": "number"
+    },
+    "cheerfulness": {
+     "default": 0.75,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Cheerfulness",
+     "type": "number"
+    },
     "curiosity": {
      "default": 0.7,
      "maximum": 1.0,
      "minimum": 0.0,
      "title": "Curiosity",
+     "type": "number"
+    },
+    "feelings": {
+     "$ref": "#/$defs/Feelings",
+     "default": {
+      "anger": 0.0,
+      "excitement": 0.0,
+      "joy": 0.0,
+      "sadness": 0.0,
+      "silliness": 0.0
+     }
+    },
+    "intense": {
+     "default": false,
+     "title": "Intense",
+     "type": "boolean"
+    },
+    "moodiness": {
+     "default": 0.5,
+     "maximum": 1.0,
+     "minimum": 0.0,
+     "title": "Moodiness",
      "type": "number"
     },
     "playfulness": {
@@ -819,7 +907,19 @@
      "$ref": "#/$defs/Personality",
      "default": {
       "calm": 0.5,
+      "chattiness": 0.5,
+      "cheekiness": 0.25,
+      "cheerfulness": 0.75,
       "curiosity": 0.7,
+      "feelings": {
+       "anger": 0.0,
+       "excitement": 0.0,
+       "joy": 0.0,
+       "sadness": 0.0,
+       "silliness": 0.0
+      },
+      "intense": false,
+      "moodiness": 0.5,
       "playfulness": 0.6,
       "sociability": 0.6
      }

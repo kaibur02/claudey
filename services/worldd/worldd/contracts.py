@@ -114,11 +114,26 @@ class Limits(Strict):
     strict: bool = True
 
 
+class Feelings(Strict):
+    """Strong feelings, used only while `intense` is ticked (worldd/mood.py)."""
+    joy: Unit = 0
+    sadness: Unit = 0
+    anger: Unit = 0
+    excitement: Unit = 0
+    silliness: Unit = 0
+
+
 class Personality(Strict):
     curiosity: Unit = 0.7
     playfulness: Unit = 0.6
     calm: Unit = 0.5
     sociability: Unit = 0.6
+    cheerfulness: Unit = 0.75
+    cheekiness: Unit = 0.25
+    chattiness: Unit = 0.5
+    moodiness: Unit = 0.5
+    intense: bool = False  # for fun: strong feelings, off unless ticked
+    feelings: Feelings = Feelings()
 
 
 class Activity(Strict):
@@ -192,7 +207,7 @@ class CreaturePose(Strict):
     heading: float
     activity: Literal["idle", "walk", "sit", "work", "rest", "look"]
     gesture: Literal["wave", "cheer", "think"] | None
-    expression: Literal["happy", "surprised", "excited", "thoughtful", "curious", "proud", "sleepy", "content", "wink"]
+    expression: Literal["happy", "surprised", "excited", "thoughtful", "curious", "proud", "sleepy", "content", "wink", "sad", "angry"]
     station: str | None
     activeRoute: str | None
 

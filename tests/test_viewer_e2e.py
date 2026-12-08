@@ -177,6 +177,31 @@ def test_the_wait_between_projects_takes_a_number_or_a_range(session, daemon):
     page.get_by_role("button", name="Settings").click()  # close it again for the next test
 
 
+def test_intense_feelings_are_unlocked_by_their_tickbox(session, daemon):
+    _, page, _ = session
+    page.get_by_role("button", name="Settings").click()
+    box = page.get_by_label("Intense feelings (just for fun)")
+    sync_api.expect(box).not_to_be_checked()
+    sync_api.expect(page.get_by_label("Anger", exact=True)).to_have_count(0)
+    assert not violations(page)
+    box.check()
+    anger = page.get_by_label("Anger", exact=True)
+    anger.press("End")
+    sync_api.expect(anger).to_have_attribute("aria-valuetext", "overwhelming")
+    assert not violations(page)
+    if os.environ.get("CLAUDEY_SHOTS"):
+        page.screenshot(path=f"{os.environ['CLAUDEY_SHOTS']}/mood.png")
+    page.get_by_role("button", name="Save changes").click()
+    sync_api.expect(page.get_by_text("Saved. It applies")).to_be_visible()
+    personality = daemon.api("GET", "/v1/settings")[0]["settings"]["personality"]
+    assert personality["intense"] and personality["feelings"]["anger"] == 1
+    anger.press("Home")
+    box.uncheck()
+    page.get_by_role("button", name="Save changes").click()
+    sync_api.expect(page.get_by_role("button", name="Save changes")).to_be_disabled()
+    page.get_by_role("button", name="Settings").click()
+
+
 def test_s06_settings_change_applies_live_and_stale_edits_are_reported(session, daemon):
     _, page, _ = session
     page.get_by_role("button", name="Settings").click()

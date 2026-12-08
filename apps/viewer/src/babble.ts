@@ -8,7 +8,7 @@ export const voiceOf = (character: string): Voice =>
   ({ ...DEFAULT_VOICE, ...MANIFESTS[`../../../assets/characters/${character}/manifest.json`]?.voice });
 
 const VOWELS: Record<string, [number, number]> = { a: [820, 1250], e: [520, 1900], i: [340, 2300], o: [520, 950], u: [360, 760], y: [340, 2100] };
-const MOODS: Record<string, [number, number]> = { excited: [1.18, 1.2], happy: [1.08, 1.05], proud: [1.1, 1], sleepy: [0.8, 0.72], thoughtful: [0.94, 0.88], curious: [1.05, 1] };
+const MOODS: Record<string, [number, number]> = { excited: [1.18, 1.2], happy: [1.08, 1.05], proud: [1.1, 1], sleepy: [0.8, 0.72], thoughtful: [0.94, 0.88], curious: [1.05, 1], sad: [0.82, 0.72], angry: [0.9, 1.3] };
 const LONGEST = 3.2; // seconds: long replies are spoken faster, never for longer
 
 /** When each character is said, and schedules the sound for it on `audio` if given. Returns times in seconds. */

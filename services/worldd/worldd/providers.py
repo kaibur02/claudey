@@ -113,6 +113,7 @@ def prompt_for(request: dict) -> str:
     conversation, memories or files."""
     c = request["context"]
     asked = (f"Your owner asked for this: \"{c['request']}\". Make what they asked for.\n" if c.get("request") else "")
+    feeling = f"\nYour mood while making it: {c['mood']}" if c.get("mood") else ""
     if c["tool"] == "renovate":
         return asked + (
             f"The room now, in metres (x right, z toward the viewer): {json.dumps(c['layout'], separators=(',', ':'))}\n"
@@ -138,16 +139,16 @@ def prompt_for(request: dict) -> str:
             "For 3D, three.js r187 is ALREADY loaded as the global THREE, with THREE.OrbitControls. Do not import or "
             "load it. Its lights use physical units (ambient or hemisphere about 1 to 2, point lights tens).\n"
             "Fill the window and follow resizes, work with both mouse and touch, and show one short line of "
-            "instructions. Make it warm, charming and finished, under 60 KB.")
+            "instructions. Make it warm, charming and finished, under 60 KB.") + feeling
     if c["tool"] == "paint":
         return asked + (f"Paint a picture titled \"{c['title']}\" (subject: {c.get('subject', 'anything')}).\n"
                 f"The canvas is 4:3, background {c.get('background', '#FFF6EA')}. Coordinates are 0..1, x right, y down.\n"
                 f"Suggested colours: {', '.join(c.get('palette', [])) or 'your choice'}. Colours are #RRGGBB.\n"
                 "Shapes are painted first, then strokes. For ellipse and rect give two points, opposite corners; "
                 "for polygon give 3 to 64 points. Use at most 40 shapes and 40 strokes. Stroke width is 0.002..0.05, "
-                "opacity 0..1. Compose it with care: layered, warm and charming.")
+                "opacity 0..1. Compose it with care: layered, warm and charming.") + feeling
     return asked + (f"Write {c.get('kind', 'a short piece')} titled \"{c['title']}\", in Claudey's own voice: small, warm, "
-            "curious and honest. At most 120 words, plain text.")
+            "curious and honest. At most 120 words, plain text.") + feeling
 
 
 def _unit(value) -> float:

@@ -33,6 +33,20 @@ function difference(before: any, after: any): any {
   return out;
 }
 
+// Each slider has five stops; the words say which one you are on.
+const TRAITS: [string, string, string[]][] = [
+  ["curiosity", "Curious", ["homebody", "a little", "curious", "very", "full of wonder"]],
+  ["playfulness", "Playful", ["earnest", "reserved", "lightly", "playful", "very"]],
+  ["calm", "Calm", ["lively", "fairly lively", "even", "calm", "very calm"]],
+  ["sociability", "Likes sharing", ["private", "shy", "sometimes", "keen", "eager"]],
+  ["cheerfulness", "Cheerfulness", ["wistful", "subdued", "content", "cheerful", "sunny"]],
+  ["cheekiness", "Cheekiness", ["sweet", "gentle", "a little", "cheeky", "sassy"]],
+  ["chattiness", "Chattiness", ["few words", "brief", "normal", "chatty", "very chatty"]],
+  ["moodiness", "Moodiness", ["steady", "mostly steady", "some", "moody", "up and down"]],
+];
+const FEELINGS: [string, string][] = [["joy", "Joy"], ["sadness", "Sadness"], ["anger", "Anger"], ["excitement", "Excitement"], ["silliness", "Silliness"]];
+const STRENGTH = ["off", "a bit", "very", "wildly", "overwhelming"];
+
 export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(): void }) {
   const [draft, setDraft] = useState<Draft>(doc.settings);
   const [note, setNote] = useState("");
@@ -69,9 +83,16 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
     }
   };
 
-  const slider = (path: string, label: string, value: number) => (
-    <label className="row">{label}<input type="range" min={0} max={1} step={0.05} value={value} onChange={(e) => set(path, Number(e.target.value))} /></label>
-  );
+  const slider = (path: string, label: string, value: number, words: string[]) => {
+    const word = words[Math.round(value * 4)];
+    return (
+      <label className="row mood" key={path}>{label}
+        <input type="range" min={0} max={1} step={0.25} value={value} aria-label={label} aria-valuetext={word}
+          onChange={(e) => set(path, Number(e.target.value))} />
+        <span aria-hidden="true">{word}</span>
+      </label>
+    );
+  };
   const number = (path: string, label: string, value: number, min: number, max: number, scale = 1) => (
     <label className="row">{label}
       <input type="number" min={min} max={max} value={Math.round(value / scale)}
@@ -95,11 +116,11 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
           <p className="help">{PROFILE_HELP[base.settings.profile]}</p>
         </fieldset>
         <fieldset>
-          <legend>Personality</legend>
-          {slider("personality.curiosity", "Curious", draft.personality.curiosity)}
-          {slider("personality.playfulness", "Playful", draft.personality.playfulness)}
-          {slider("personality.calm", "Calm", draft.personality.calm)}
-          {slider("personality.sociability", "Likes sharing", draft.personality.sociability)}
+          <legend>Personality and mood</legend>
+          {TRAITS.map(([key, label, words]) => slider(`personality.${key}`, label, (draft.personality as any)[key], words))}
+          {check("personality.intense", "Intense feelings (just for fun)", draft.personality.intense)}
+          <p className="help">Off, he stays gentle and balanced. On, the sliders below make him act them out strongly.</p>
+          {draft.personality.intense && FEELINGS.map(([key, label]) => slider(`personality.feelings.${key}`, label, (draft.personality.feelings as any)[key], STRENGTH))}
         </fieldset>
         <fieldset>
           <legend>Pace and visits</legend>

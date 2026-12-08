@@ -16,7 +16,8 @@ turn it on yourself:
 | Limits | Replies per window (30) and a daily spending ceiling (25 cents) | Replies per window (30). OpenAI's preview accepts no reply length limit |
 
 **Sent with each reply:** up to 12 recent messages, what he is doing, the title of his last finished
-work, up to five non-private memories, what is on his list and the commands he understands, capped at
+work, up to five non-private memories, what is on his list and the commands he understands, and his
+personality and current mood in words ([personality.md](personality.md)), capped at
 about 13 KB. **Never sent:** private diary pages,
 your files, private memories. Turning a route on sends your conversation to that company.
 
@@ -44,7 +45,8 @@ for discrete tasks. Chat through Gemini would need a separately billed API key, 
 - **Not chat, planning or reflection.** These subscription programs are meant for discrete tasks
   (specification section 8). Chat has its own routes, above.
 - **Sent:** the project's title, subject, background and colours (or the kind of writing), and your
-  description if you asked for the piece. **Never sent:** your messages, memories, files, or anything about a private page.
+  description if you asked for the piece. His mood in a few words goes with writing, and with everything
+  he makes while intense feelings are on. **Never sent:** your messages, memories, files, or anything about a private page.
 
 ## Turn a creative route on
 

@@ -16,7 +16,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import art, characters, chat, commands, decor, dialogue, habits, room, writing
+from . import art, characters, chat, commands, decor, dialogue, habits, mood, room, writing
 from .actions import Tools
 from .artifacts import Blobs
 from .broker import LOCAL, Adapter, Broker, default_adapters
@@ -285,8 +285,17 @@ class World:
     def pose(self) -> dict:
         c = self.state["creature"]
         return {"x": round(c["x"], 3), "z": round(c["z"], 3), "heading": round(c["heading"], 3),
-                "activity": c["activity"], "gesture": c["gesture"], "expression": c["expression"],
+                "activity": c["activity"], "gesture": c["gesture"],
+                "expression": mood.face(self.settings.doc.personality, self._lift(), c["expression"]),
                 "station": c["station"], "activeRoute": self.broker.active_provider()}
+
+    def _lift(self) -> float:
+        return mood.offset(self.state, self.state["world_ms"])
+
+    def _felt(self) -> tuple[dict, float] | None:
+        """The strongest intense feeling and how strong, 0.25 to 1. None in the normal, balanced mode."""
+        felt = mood.feelings(self.settings.doc.personality)
+        return (mood.FEELINGS[felt[0][0]], felt[0][1] / 4) if felt else None
 
     def project(self, project_id: str | None = None) -> dict | None:
         project_id = project_id or self.state["projectId"]
@@ -431,8 +440,16 @@ class World:
             self._decide()
         else:
             rng = self.rng("potter", now)
+            felt = self._felt()
             if s["energy"] < 0.3:
                 self._go(self.map.offering("rest"), "rest", "heading off for a nap")
+            elif felt and rng.random() < felt[1]:  # carried away by it, right where he stands
+                doing, expression, gesture = rng.choice(felt[0]["habits"])
+                s["until"] = now + rng.randint(8_000, 20_000)
+                s["creature"]["expression"] = expression
+                if gesture:
+                    self._gesture(gesture, 2200, expression)
+                self._status(doing)
             else:
                 choices = [(name, st["offers"][0], st["potter"]["going"], st["potter"]["weight"])
                            for name, st in self.map.stations.items() if "potter" in st]
@@ -461,7 +478,8 @@ class World:
 
     def _walk(self, dt: float) -> None:
         c = self.state["creature"]
-        budget = WALK_SPEED * dt
+        felt = self._felt()
+        budget = WALK_SPEED * dt * (1 + (felt[0]["pace"] - 1) * felt[1] if felt else 1)
         while c["path"] and budget > 0:
             tx, tz = c["path"][0]
             dx, dz = tx - c["x"], tz - c["z"]
@@ -529,6 +547,8 @@ class World:
                     "tired": -0.5 if energy < 0.25 else 0.0,
                     "whim": rng.uniform(0, 0.45),
                 }
+                if felt := self._felt():
+                    factors["mood"] = 0.8 * felt[1] if subject in felt[0]["likes"] else 0.0
                 out.append({"tool": tool, "subject": subject, "score": round(sum(factors.values()), 3),
                             "factors": {k: round(v, 3) for k, v in factors.items()}})
         if self._may_invent():
@@ -672,6 +692,9 @@ class World:
         else:
             named, steps, choices = writing.plan(rng, subject, self._writing_context())
         title = title or named
+        personality = self.settings.doc.personality
+        if tool == "notebook" or mood.feelings(personality):  # fixed now, so it cannot change halfway through
+            choices = {**choices, "mood": mood.for_making(personality, self._lift(), self.state["energy"])}
         if "title" in steps[0]["args"]:
             steps[0]["args"]["title"] = title
         evidence = {"factors": choice["factors"], "score": choice["score"], "choices": choices,
@@ -818,6 +841,7 @@ class World:
                 tx.execute("UPDATE projects SET status='deferred' WHERE id=?", (project["id"],))
                 tx.execute("UPDATE requests SET status='cancelled' WHERE project_id=?", (project["id"],))
                 self.state["projectId"] = None
+                mood.nudge(self.state, self.state["world_ms"], "gave_up")
                 tx.emit("project.deferred", {"projectId": project["id"], "reason": code})
         self.state["nextStepAt"] = self.state["world_ms"] + 30_000 * attempts
         if attempts >= MAX_STEP_ATTEMPTS:
@@ -837,6 +861,8 @@ class World:
         """Everything about a project that may be sent out. No messages, memories or file contents."""
         context = {"tool": project["tool"], "title": project["title"],
                    "step": project["plan"][project["cursor"]]["label"]}
+        if feeling := project["evidence"].get("choices", {}).get("mood"):
+            context["mood"] = feeling
         if project["tool"] == "paint":
             colours = [item["color"] for step in project["plan"] for key in ("shapes", "strokes")
                        for item in step["args"].get(key, [])]
@@ -970,6 +996,7 @@ class World:
             self._settle_wishes(tx, project)
             tx.execute("UPDATE requests SET status='done', updated_at=? WHERE project_id=?", (self.clock.iso(), project["id"]))
             s["completed"] += 1
+            mood.nudge(s, s["world_ms"], "finished")
             s["sinceReflection"].append(memory_id)
             s["projectId"] = None
             if kind == "drawing":
@@ -1106,12 +1133,10 @@ class World:
                                  "ORDER BY rowid DESC LIMIT ?", (row["id"], chat.HISTORY_MESSAGES))
         memories = [r["text"] for r in self.store.all(
             "SELECT text FROM memories WHERE private=0 ORDER BY rowid DESC LIMIT 5")]
-        traits = self.settings.doc.personality
         last = self._last_work()
         instructions, messages = chat.build_context(
             name=self.creature["name"], doing=self.state["status"], last_work=last["title"] if last else None,
-            traits={"curious": traits.curiosity, "playful": traits.playfulness, "calm": traits.calm,
-                    "affectionate": traits.sociability},
+            manner=mood.for_chat(self.settings.doc.personality, self._lift(), self.state["energy"]),
             memories=memories, history=[dict(r) for r in reversed(history)],
             actions=commands.instructions(list(self.map.stations), [r["label"] for r in self.open_requests()]))
         size = len(dumps([instructions, messages]).encode())
@@ -1122,7 +1147,7 @@ class World:
             return error.code
         with self.store.write() as tx:
             tx.audit("job.context", {"jobId": job["jobId"], "route": adapter.id,
-                                     "categories": ["conversation", "current_activity", "shared_memories"],
+                                     "categories": ["conversation", "current_activity", "shared_memories", "personality_and_mood"],
                                      "bytes": size})
         self.broker.start(job, {"schemaVersion": 1, "role": "dialogue", "deadlineMs": job["deadlineMs"],
                                 "instructions": instructions, "messages": messages})
@@ -1140,6 +1165,9 @@ class World:
         with self.store.write() as tx:
             if guard:
                 guard(tx)  # a reply that lost its permission is dropped, not posted
+            liked, disliked, _ = dialogue.feedback(row["body"])  # how it makes him feel
+            if liked or disliked:
+                mood.nudge(self.state, self.state["world_ms"], "disliked" if disliked else "praised")
             if calls is None:  # no model read it: use the word rules
                 calls = commands.read_locally(row["body"])
             moves, refused = self._accept(tx, calls, row["id"])
@@ -1184,7 +1212,11 @@ class World:
         elif c["activity"] in ("idle", "look", "rest") and not c["gesture"]:
             self._start_requested()
         if not c["gesture"] and c["activity"] != "walk":
-            self._gesture("think" if expression == "thoughtful" else "cheer" if expression == "excited" else "wave", 1600, expression)
+            if self.state["energy"] < 0.3:
+                expression = "sleepy"
+            expression = mood.face(self.settings.doc.personality, self._lift(), expression)
+            move = "think" if expression in ("thoughtful", "sad", "angry") else "cheer" if expression == "excited" else "wave"
+            self._gesture(move, 1600, expression)
 
     def messages(self, before: int | None = None, limit: int = 50) -> dict:
         rows = self.store.all("SELECT rowid AS cursor, * FROM messages WHERE rowid < ? ORDER BY rowid DESC LIMIT ?",

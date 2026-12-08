@@ -167,7 +167,7 @@ def test_id_token_must_match_this_attempt():
 
 def test_context_is_small_and_starts_with_the_owner():
     history = [{"role": "creature" if i % 2 == 0 else "owner", "body": "word " * 600} for i in range(30)]
-    instructions, turns = chat.build_context(name="Claudey", doing="napping", last_work=None, traits={},
+    instructions, turns = chat.build_context(name="Claudey", doing="napping", last_work=None, manner="Your nature: warm.",
                                              memories=["I painted a hill."], history=history)
     assert turns[0]["role"] == "user" and "I painted a hill." in instructions
     assert len(json.dumps([instructions, turns]).encode()) <= chat.MAX_CONTEXT_BYTES
@@ -211,7 +211,7 @@ def test_a_model_writes_the_words_and_learning_stays_local(make_world):
     assert world.memory.preferences().get("subject:flowers", 0) > 0
     assert world.broker.usage_window()["attempts"] == 0 and world.broker.usage_window()["chatCalls"] == 1
     shown = next(r["sent"] for r in world.runs(20) if r["route"] == "mock.chat")
-    assert shown["categories"] == ["conversation", "current_activity", "shared_memories"] and shown["bytes"] > 0
+    assert shown["categories"] == ["conversation", "current_activity", "shared_memories", "personality_and_mood"] and shown["bytes"] > 0
     assert all(r["sent"] is None for r in world.runs(20) if r["route"] == "local.rules")
 
 

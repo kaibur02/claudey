@@ -36,7 +36,7 @@ export interface CreaturePose {
   heading: number;
   activity: "idle" | "walk" | "sit" | "work" | "rest" | "look";
   gesture: "wave" | "cheer" | "think" | null;
-  expression: "happy" | "surprised" | "excited" | "thoughtful" | "curious" | "proud" | "sleepy" | "content" | "wink";
+  expression: "happy" | "surprised" | "excited" | "thoughtful" | "curious" | "proud" | "sleepy" | "content" | "wink" | "sad" | "angry";
   station: string | null;
   activeRoute: string | null;
 }
@@ -61,6 +61,14 @@ export interface Event {
   type: string;
   at: string;
   data: Record<string, unknown>;
+}
+
+export interface Feelings {
+  joy: number;
+  sadness: number;
+  anger: number;
+  excitement: number;
+  silliness: number;
 }
 
 export interface LayerArgs {
@@ -124,6 +132,12 @@ export interface Personality {
   playfulness: number;
   calm: number;
   sociability: number;
+  cheerfulness: number;
+  cheekiness: number;
+  chattiness: number;
+  moodiness: number;
+  intense: boolean;
+  feelings: Feelings;
 }
 
 export interface Presence {

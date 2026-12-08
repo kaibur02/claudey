@@ -39,14 +39,14 @@ CHATS = {c.name: c for c in (
 
 # --- what leaves the machine ------------------------------------------------------------------------
 
-def build_context(*, name: str, doing: str, last_work: str | None, traits: dict, memories: list[str],
+def build_context(*, name: str, doing: str, last_work: str | None, manner: str, memories: list[str],
                   history: list[dict], actions: str = "") -> tuple[str, list[dict]]:
     """Instructions and recent conversation, size-capped. Callers pass only non-private memories."""
-    lean = ", ".join(word for word, value in traits.items() if value >= 0.6) or "gentle"
     lines = [
         f"You are {name}, a small robot pet who lives in a cosy room on your owner's computer. You paint, "
         "write little things, nap and look out of the window. You are talking with your owner.",
-        f"Your manner: warm, {lean}. What you say is plain text, one to three short sentences, as {name}.",
+        f"You speak as {name}.",
+        manner,
         "Be honest: you are a program with a small world. Only say you did something if it is listed below. "
         "You have a little computer for building small web pages, games and 3D scenes (it has three.js). "
         "You cannot browse the internet. You can plan changes to your own room for the owner to approve. "

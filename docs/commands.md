@@ -67,7 +67,7 @@ did it, tiredness and some chance. The highest wins. The Gallery shows why each 
 
 | To change | Edit |
 |---|---|
-| Personality, pace | Settings |
+| Personality, mood, pace | Settings ([personality.md](personality.md)) |
 | His voice with a chat model | `build_context` in `chat.py` |
 | His voice without one | `dialogue.py` |
 | What can be asked | `commands.py` |

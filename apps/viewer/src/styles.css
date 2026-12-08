@@ -103,6 +103,9 @@ dialog::backdrop { background: rgba(74, 36, 24, 0.45); }
 .sound { position: relative; }
 .sound-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 15rem; display: flex; flex-direction: column; gap: 6px; z-index: 5; pointer-events: auto; text-align: left; }
 .sound-menu .track { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.85rem; }
+.row.mood { display: grid; grid-template-columns: 6.5rem 1fr 6.5rem; }
+.row.mood input[type=range] { width: 100%; min-width: 0; }
+.row.mood span { text-align: right; font-size: 0.75rem; color: var(--soft); }
 .history { display: flex; gap: 10px; align-items: center; margin-bottom: 0.6rem; font-size: 0.85rem; }
 .history input { flex: 1; }
 .note-text { white-space: pre-wrap; font: inherit; max-height: 62vh; overflow: auto; background: var(--cream); border-radius: 12px; padding: 1rem; }

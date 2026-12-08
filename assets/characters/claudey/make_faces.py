@@ -12,6 +12,7 @@ MOUTH = "#8E3328"
 TONGUE = "#F58A7A"
 BLUSH = "#F79C8B"
 WHITE = "#FFFFFF"
+TEAR = "#8FD3F4"
 
 
 def bezier(p0, p1, p2, n=20):
@@ -103,6 +104,11 @@ FACES = {
     "content": both(open_eye) + smile() + blush(0.65),
     "wink": open_eye(EYES_X[0]) + chevron(EYES_X[1], -1) + cat_mouth() + blush(),
 }
+FACES["sad"] = (both(open_eye, y=0.48, rx=0.056, ry=0.07, look=(0.0, 0.012)) + brow(EYES_X[0], 0.34, 0.026, 0.0)
+                + brow(EYES_X[1], 0.34, -0.026, 0.0) + smile(cy=0.665, w=0.065, depth=-0.06)
+                + blush(0.35) + [oval(0.285, 0.59, 0.022, 0.034, TEAR)])
+FACES["angry"] = (both(open_eye, y=0.47, rx=0.054, ry=0.062) + brow(EYES_X[0], 0.35, -0.036, 0.0)
+                  + brow(EYES_X[1], 0.35, 0.036, 0.0) + smile(cy=0.668, w=0.085, depth=-0.045) + blush(0.9))
 FACES["blink"] = both(calm_eye) + smile() + blush(0.65)
 
 if __name__ == "__main__":
@@ -110,7 +116,7 @@ if __name__ == "__main__":
     out.write_text(json.dumps({"version": 1, "faces": FACES}, separators=(",", ":")))
     from PIL import Image, ImageColor, ImageDraw
     size = 512
-    sheet = Image.new("RGB", (size * 5, size * 2), "#FFF1E0")
+    sheet = Image.new("RGB", (size * 5, size * 3), "#FFF1E0")
     previews = Path(__file__).with_name("previews")
     previews.mkdir(exist_ok=True)
     for index, (name, ops) in enumerate(FACES.items()):
@@ -136,4 +142,4 @@ if __name__ == "__main__":
         face = image.resize((size, size), Image.LANCZOS).convert("RGB")
         face.save(previews / f"face_{name}.png")
         sheet.paste(face, ((index % 5) * size, (index // 5) * size))
-    sheet.resize((1600, 640)).save(previews / "faces.png")
+    sheet.resize((1600, 960)).save(previews / "faces.png")

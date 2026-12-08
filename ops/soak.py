@@ -21,6 +21,7 @@ from pathlib import Path
 PORT = 8797
 RELEASE = Path.home() / ".local/lib/claudey/current"
 CHROMIUM = "/usr/lib/chromium/chromium"
+PINNED = RELEASE.resolve()  # the whole run stays on the version it started with, even if a newer one is installed
 
 
 class Daemon:
@@ -31,8 +32,8 @@ class Daemon:
 
     def start(self) -> None:
         self.process = subprocess.Popen(
-            [str(RELEASE.resolve() / "venv/bin/claudey"), "--home", str(self.home), "--port", str(PORT), "serve"],
-            env={**os.environ, "CLAUDEY_STATIC": str(RELEASE.resolve() / "viewer")}, stdout=self.log, stderr=self.log)
+            [str(PINNED / "venv/bin/claudey"), "--home", str(self.home), "--port", str(PORT), "serve"],
+            env={**os.environ, "CLAUDEY_STATIC": str(PINNED / "viewer")}, stdout=self.log, stderr=self.log)
         for _ in range(200):
             try:
                 urllib.request.urlopen(f"{self.base}/healthz", timeout=1)
