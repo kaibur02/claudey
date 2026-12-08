@@ -42,8 +42,10 @@ the clock.
 
 ## Not yet verified
 
-- 24-hour soak: running from 7 December with browser visits, backups and one kill (`ops/soak.py`; results in
-  `~/.local/share/claudey-soak/run12/summary.json`). It does not cover an upgrade.
+- Endurance run: shortened from 24 to 6 hours at the owner's request, started 8 December on 0.10.0, with
+  browser visits, backups and one kill (`ops/soak.py --hours 6`; results in
+  `~/.local/share/claudey-soak/run16/summary.json`). Six hours would show crashes and fast leaks, not slow
+  growth over a day. It does not cover an upgrade.
 - Real Omarchy logout/login and suspend/resume (suspend is covered only with a fake clock).
 - Power-loss test on the data filesystem.
 - Frame rate in a normal on-screen window (measured headless), and in the system Firefox.
