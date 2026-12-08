@@ -71,6 +71,9 @@ for (const event of ["pointerdown", "keydown"]) {
 }
 /** Hush while the microphone is open, so he does not talk over you. */
 export const hush = (on: boolean) => { quiet = on; };
+export const hushed = () => quiet;
+/** The one audio context, once the browser lets it run. */
+export const audioContext = () => (context?.state === "running" ? context : null);
 
 /** Speak `text`, calling `reveal` with how many characters have been said. Returns a way to stop. */
 export function speak(text: string, voice: Voice, mood: string, volume: number, reveal: (shown: number) => void): () => void {

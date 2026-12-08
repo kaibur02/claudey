@@ -148,8 +148,11 @@ class Display(Strict):
     quality: Literal["low", "medium", "high"] = "high"
     reducedMotion: Literal["system", "on", "off"] = "system"
     showDiary: bool = False
-    sound: bool = True  # his chatter when he replies
+    sound: bool = True  # his chatter, footsteps, brush and keys
     volume: Annotated[int, Field(ge=0, le=100)] = 60
+    music: bool = True  # background music in the house (docs/sound-and-music.md)
+    musicVolume: Annotated[int, Field(ge=0, le=100)] = 30
+    musicTrack: str = Field("", max_length=140)  # a track id; empty plays the first
     character: str = Field("claudey", pattern=r"^[a-z0-9_-]{1,40}$")
 
 

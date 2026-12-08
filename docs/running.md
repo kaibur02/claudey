@@ -76,6 +76,10 @@ He chatters as his replies appear. Turn it off with the speaker button, or set t
 
 ## How he decides
 
+Music and his noises: [sound-and-music.md](sound-and-music.md).
+
+Click his easel (or the framed picture) to see his paintings, or his computer to see what he wrote and built there. The newest comes up first, with the earlier ones in a row underneath; the framed picture always shows his latest finished painting.
+
 See [docs/commands.md](commands.md): what you can ask (including things built on his computer), how it is carried out and where to tune him.
 
 ## Change his home or his looks

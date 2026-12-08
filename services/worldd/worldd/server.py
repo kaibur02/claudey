@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import ValidationError
 
 from . import __version__, backup, idempotency
-from . import speech, webapp
+from . import soundtrack, speech, webapp
 from .auth import SESSION_DAYS, Auth
 from .contracts import ModeCommand, NewMessage, SessionExchange
 from .errors import WorldError
@@ -326,6 +326,19 @@ def create_app(world: World, *, port: int = 8787, static: Path | None = None, ru
         if info["kind"] == "drawing":
             return Response(world.blobs.read(info["render_digest"]), media_type="image/png")
         return Response(content, media_type="text/plain; charset=utf-8")
+
+    # --- music -----------------------------------------------------------------------------------
+
+    @app.get("/v1/music", dependencies=[Depends(owner)])
+    async def music():
+        return soundtrack.listing(world.home / "music")
+
+    @app.get("/v1/music/files/{name}", dependencies=[Depends(owner)])
+    async def music_file(name: str):
+        path = soundtrack.audio_files(world.home / "music").get(name)  # only what the listing offers
+        if not path:
+            raise WorldError("unknown_track", "No such music file", 404)
+        return FileResponse(path, media_type=soundtrack.AUDIO[path.suffix.lower()])
 
     three = static / "vendor" / "three-sandbox.js" if static else None
 

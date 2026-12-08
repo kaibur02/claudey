@@ -79,7 +79,7 @@ figure { margin: 0; min-width: 0; }
 .rooms .thumb { aspect-ratio: 16 / 11; }
 .tag { font-size: 0.75rem; padding: 1px 8px; border-radius: 999px; background: #f1e3d8; color: #4a2418; }
 .tag.idea { background: #fff0d6; }
-.thumb img, .viewer img { object-fit: contain; }
+.thumb img, .viewer > img { object-fit: contain; }
 .thumb { width: 100%; aspect-ratio: 4 / 3; padding: 0; border-radius: 14px; overflow: hidden; display: block; }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .thumb-text { margin: 0; padding: 0.6rem; font-family: inherit; font-size: 0.7rem; line-height: 1.35; white-space: pre-wrap; text-align: left; height: 100%; font-weight: 500; }
@@ -91,7 +91,18 @@ dialog.viewer { border: 0; border-radius: 22px; background: var(--paper); color:
 dialog::backdrop { background: rgba(74, 36, 24, 0.45); }
 .viewer header, .viewer footer { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
 .app-frame { width: 100%; height: min(70vh, 640px); border: 0; border-radius: 12px; margin: 0.7rem 0; display: block; background: #fff; }
-.viewer img { width: 100%; border-radius: 12px; margin: 0.7rem 0; display: block; max-height: 70vh; object-fit: contain; }
+.viewer > img { width: 100%; border-radius: 12px; margin: 0.7rem 0; display: block; max-height: 70vh; object-fit: contain; }
+.strip { display: flex; gap: 8px; overflow-x: auto; padding: 4px; margin-bottom: 0.6rem; scrollbar-width: thin; }
+.strip > button { flex: 0 0 104px; padding: 4px; border-radius: 14px; display: flex; flex-direction: column; gap: 3px; border: 2px solid transparent; }
+.strip > button[aria-current] { border-color: var(--ink); }
+.strip .thumb { display: block; overflow: hidden; height: 66px; aspect-ratio: auto; }
+.strip .thumb-text { font-size: 0.55rem; padding: 0.3rem; overflow: hidden; }
+.strip .name { font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.viewer.shelved > img { max-height: 52vh; }
+.viewer.shelved .app-frame { height: min(52vh, 560px); }
+.sound { position: relative; }
+.sound-menu { position: absolute; right: 0; top: calc(100% + 6px); width: 15rem; display: flex; flex-direction: column; gap: 6px; z-index: 5; pointer-events: auto; text-align: left; }
+.sound-menu .track { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 0.85rem; }
 .history { display: flex; gap: 10px; align-items: center; margin-bottom: 0.6rem; font-size: 0.85rem; }
 .history input { flex: 1; }
 .note-text { white-space: pre-wrap; font: inherit; max-height: 62vh; overflow: auto; background: var(--cream); border-radius: 12px; padding: 1rem; }

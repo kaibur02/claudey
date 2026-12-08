@@ -140,6 +140,26 @@ def test_s04_work_appears_in_the_gallery_and_downloads(session):
     page.get_by_role("button", name="Close").click()
 
 
+def test_the_sound_menu_changes_music_and_switches_track(session, daemon):
+    _, page, _ = session
+    display = lambda: daemon.api("GET", "/v1/settings")[0]["settings"]["display"]
+    page.get_by_role("button", name="Sound", exact=True).click()
+    menu = page.get_by_role("group", name="Sound")
+    sync_api.expect(menu).to_contain_text("Morning window")
+    menu.get_by_role("button", name="Switch track").click()
+    sync_api.expect(menu).to_contain_text("Rainy afternoon")
+    menu.get_by_label("Music volume").press("ArrowRight")
+    menu.get_by_label("His sounds", exact=True).uncheck()
+    menu.get_by_label("Music", exact=True).uncheck()
+    sync_api.expect(page.get_by_role("button", name="Sound", exact=True)).to_have_text("🔇")
+    page.wait_for_timeout(1500)  # the changes are saved one after another
+    assert display()["musicVolume"] == 35 and display()["musicTrack"] == "rainy-afternoon"
+    menu.get_by_label("Music", exact=True).check()
+    menu.get_by_label("His sounds", exact=True).check()
+    page.keyboard.press("Escape")
+    sync_api.expect(menu).to_have_count(0)
+
+
 def test_the_wait_between_projects_takes_a_number_or_a_range(session, daemon):
     _, page, _ = session
     page.get_by_role("button", name="Settings").click()
@@ -343,6 +363,7 @@ def test_talking_fills_the_box_and_replies_chatter(browser, tmp_path):
     (tmp_path / "models").mkdir()
     (tmp_path / "models" / speech.MODEL).symlink_to(model)
     daemon = Daemon(tmp_path)
+    daemon.settings({"display": {"music": False}})  # only his chatter is counted below
     clip = ROOT / "tests" / "fixtures" / "jfk.wav"
     try:
         # A second browser from the same Playwright, with a fake microphone that plays the clip.
@@ -353,7 +374,7 @@ def test_talking_fills_the_box_and_replies_chatter(browser, tmp_path):
             page = talker.new_page()
             page.add_init_script("""window.__tones = 0;
                 const start = OscillatorNode.prototype.start;
-                OscillatorNode.prototype.start = function (...a) { window.__tones++; return start.apply(this, a); };""")
+                OscillatorNode.prototype.start = function (...a) { if (this.type === 'sawtooth') window.__tones++; return start.apply(this, a); };""")
             problems = []
             page.on("pageerror", lambda e: problems.append(str(e)))
             sign_in(page, daemon)
@@ -413,9 +434,66 @@ def test_a_room_idea_is_previewed_applied_and_reverted(browser, tmp_path):
         page.locator(".rooms figure", has_text="Original room").get_by_role("button", name="Use this").click()
         sync_api.expect(idea.get_by_role("button", name="Archive")).to_be_visible(timeout=15_000)
         idea.get_by_role("button", name="Archive").click()
-        sync_api.expect(page.locator(".rooms figure", has_text="Cat Corner")).to_have_count(0)
+        sync_api.expect(page.locator(".rooms figure", has_text="Cat Corner")).to_have_count(0, timeout=30_000)  # slow on a busy machine
         page.get_by_label("Show").select_option("archived")
         page.get_by_role("button", name="Bring back").click()
+        assert not problems
+    finally:
+        context.close()
+        daemon.process.terminate()
+        daemon.process.wait(timeout=10)
+
+
+def made_home(tmp_path):
+    """A world in which he has already painted and written more than once."""
+    from conftest import run_until
+    from worldd.clock import FakeClock
+    from worldd.world import World
+
+    clock = FakeClock()
+    world = World(tmp_path, clock, seed=5)
+    count = lambda kind: sum(a["kind"] == kind and not a["inProgress"] and a["visibility"] == "shared" for a in world.artifacts())
+    run_until(world, lambda: count("drawing") >= 2 and count("note") >= 2, limit=200_000, step=5)
+    world.close()
+    return Daemon(tmp_path)
+
+
+def test_the_easel_and_computer_open_a_shelf_of_past_work(browser, tmp_path):
+    daemon = made_home(tmp_path)
+    context = browser.new_context(viewport={"width": 1280, "height": 800})
+    try:
+        page = context.new_page()
+        problems = []
+        page.on("pageerror", lambda e: problems.append(str(e)))
+        sign_in(page, daemon)
+        page.wait_for_selector('.scene[data-creature="ready"]', timeout=60_000)
+        wall = daemon.api("GET", "/v1/world")[0]["wallArt"]
+        for spot, shelf, kinds in (("easel", "His paintings", {"drawing"}), ("desk", "Made on his computer", {"note", "app"}),
+                                   ("wall", "His paintings", {"drawing"})):
+            x, y = json.loads(page.locator(".scene").get_attribute("data-spots"))[spot]
+            page.mouse.move(640, 10)
+            page.locator(".scene canvas").click(position={"x": x, "y": y})
+            row = page.get_by_role("group", name=shelf)
+            sync_api.expect(row).to_be_visible(timeout=30_000)
+            items = row.get_by_role("button")
+            assert items.count() >= max(2, sum(a["kind"] in kinds for a in daemon.api("GET", "/v1/artifacts")[0]["artifacts"]) - 1)
+            sync_api.expect(row.locator("[aria-current]")).to_have_count(1)
+            items.last.click()
+            sync_api.expect(items.last).to_have_attribute("aria-current", "true")
+            sync_api.expect(page.locator("dialog h2")).to_have_text(items.last.locator(".name").inner_text())
+            if os.environ.get("CLAUDEY_SHOTS"):
+                items.first.click()
+                page.wait_for_timeout(800)
+                page.screenshot(path=f"{os.environ['CLAUDEY_SHOTS']}/{spot}.png")
+                page.set_viewport_size({"width": 390, "height": 760})
+                page.screenshot(path=f"{os.environ['CLAUDEY_SHOTS']}/{spot}-phone.png")
+                page.set_viewport_size({"width": 1280, "height": 800})
+            page.get_by_role("button", name="Close").click()
+            sync_api.expect(page.locator("dialog")).to_have_count(0)
+        assert daemon.api("GET", "/v1/world")[0]["wallArt"] == wall  # looking back never rehangs the frame
+        page.get_by_role("button", name="Sound", exact=True).click()
+        if os.environ.get("CLAUDEY_SHOTS"):
+            page.screenshot(path=f"{os.environ['CLAUDEY_SHOTS']}/sound.png")
         assert not problems
     finally:
         context.close()

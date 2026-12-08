@@ -112,6 +112,12 @@ export function Scene(props: SceneProps) {
       camera.lookAt(target);
       camera.updateProjectionMatrix();
       renderer.setSize(width, height, false);
+      // Where each clickable thing sits on screen, for tests (the canvas has no elements to aim at).
+      camera.updateMatrixWorld();
+      element.dataset.spots = JSON.stringify(Object.fromEntries(room.hits.map((hit) => {
+        const at = new THREE.Box3().setFromObject(hit).getCenter(new THREE.Vector3()).project(camera);
+        return [hit.userData.spot, [Math.round(((at.x + 1) / 2) * width), Math.round(((1 - at.y) / 2) * height)]];
+      })));
     };
     const quality = () => {
       const q = latest.current.quality;
@@ -143,7 +149,7 @@ export function Scene(props: SceneProps) {
     pending = requestAnimationFrame(loop);
 
     const ray = new THREE.Raycaster();
-    const pick = (event: PointerEvent): Spot | null => {
+    const pick = (event: MouseEvent): Spot | null => {
       const rect = renderer.domElement.getBoundingClientRect();
       const point = new THREE.Vector2(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
       ray.setFromCamera(point, camera);
@@ -156,9 +162,10 @@ export function Scene(props: SceneProps) {
       if (!latest.current.reducedMotion) { sway = ((event.clientX - rect.left) / rect.width - 0.5) * 0.16; frame(); }
       renderer.domElement.style.cursor = pick(event) ? "pointer" : "default";
     };
-    const click = (event: PointerEvent) => { const spot = pick(event); if (spot) latest.current.onInspect(spot); };
+    // "click", not "pointerup": on a phone the tap would otherwise carry on into the window that opens.
+    const click = (event: MouseEvent) => { const spot = pick(event); if (spot) latest.current.onInspect(spot); };
     renderer.domElement.addEventListener("pointermove", move);
-    renderer.domElement.addEventListener("pointerup", click);
+    renderer.domElement.addEventListener("click", click);
     const hourly = setInterval(() => room.setHour(new Date().getHours()), 10 * 60_000);
 
     return () => {

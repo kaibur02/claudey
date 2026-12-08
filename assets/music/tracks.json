@@ -1,0 +1,7 @@
+{
+  "tracks": [
+    {"id": "morning-window", "name": "Morning window", "bpm": 72, "beatsPerChord": 8, "pad": "triangle", "lead": "sine", "melodyChance": 0.45, "rain": 0, "chords": [["C3", "G3", "E4", "B4"], ["A2", "E3", "C4", "G4"], ["F2", "C3", "A3", "E4"], ["G2", "D3", "B3", "E4"]], "scale": ["C5", "D5", "E5", "G5", "A5", "C6"]},
+    {"id": "rainy-afternoon", "name": "Rainy afternoon", "bpm": 62, "beatsPerChord": 8, "pad": "sine", "lead": "triangle", "melodyChance": 0.28, "rain": 0.35, "chords": [["D3", "A3", "C4", "F4"], ["G2", "F3", "B3", "E4"], ["C3", "G3", "B3", "E4"], ["A2", "G3", "C4", "E4"]], "scale": ["A4", "C5", "D5", "E5", "G5", "A5"]},
+    {"id": "starry-night", "name": "Starry night", "bpm": 50, "beatsPerChord": 8, "pad": "sine", "lead": "sine", "melodyChance": 0.2, "rain": 0, "chords": [["E2", "B2", "G#3", "D#4"], ["C#3", "G#3", "B3", "E4"], ["A2", "E3", "C#4", "G#4"], ["B2", "F#3", "A3", "E4"]], "scale": ["E5", "F#5", "G#5", "B5", "C#6", "E6"]}
+  ]
+}

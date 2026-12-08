@@ -267,6 +267,24 @@
      "title": "Character",
      "type": "string"
     },
+    "music": {
+     "default": true,
+     "title": "Music",
+     "type": "boolean"
+    },
+    "musicTrack": {
+     "default": "",
+     "maxLength": 140,
+     "title": "Musictrack",
+     "type": "string"
+    },
+    "musicVolume": {
+     "default": 30,
+     "maximum": 100,
+     "minimum": 0,
+     "title": "Musicvolume",
+     "type": "integer"
+    },
     "quality": {
      "default": "high",
      "enum": [
@@ -766,6 +784,9 @@
      "$ref": "#/$defs/Display",
      "default": {
       "character": "claudey",
+      "music": true,
+      "musicTrack": "",
+      "musicVolume": 30,
       "quality": "high",
       "reducedMotion": "system",
       "showDiary": false,

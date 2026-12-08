@@ -14,6 +14,8 @@ import { Inbox } from "./ui/Inbox";
 import { Memories } from "./ui/Memories";
 import { SettingsPanel } from "./ui/SettingsPanel";
 import { SignIn } from "./ui/SignIn";
+import { SoundMenu } from "./ui/SoundMenu";
+import { soundTick, type Playlist } from "./sound";
 
 type Tab = "inbox" | "gallery" | "home" | "memories" | "activity" | "settings";
 const TABS: [Tab, string][] = [["inbox", "Inbox"], ["gallery", "Gallery"], ["home", "Home"], ["memories", "Memories"], ["activity", "Activity"]];
@@ -46,8 +48,9 @@ function World() {
   const [artifacts, setArtifacts] = useState<GalleryItem[]>([]);
   const [settings, setSettings] = useState<SettingsDoc | null>(null);
   const [connected, setConnected] = useState(false);
+  const [playlist, setPlaylist] = useState<Playlist | null>(null);
   const [tab, setTab] = useState<Tab>("inbox");
-  const [open, setOpen] = useState<string | null>(null);
+  const [open, setOpen] = useState<{ id: string; shelf?: "easel" | "desk" } | null>(null);
   const [cue, setCue] = useState("");
   const [screenText, setScreenText] = useState("");
   const [version, setVersion] = useState(0);
@@ -112,6 +115,34 @@ function World() {
     else void getText(`/v1/artifacts/${note.id}/preview?revision=${note.revision}`).then(setScreenText);
   }, [noteKey, showDiary]);
 
+  const loadMusic = useCallback(() => void get<Playlist>("/v1/music").then(setPlaylist), []);
+  useEffect(loadMusic, [loadMusic]);
+  const trackId = playlist?.tracks.find((t) => t.id === settings?.settings.display.musicTrack)?.id ?? playlist?.tracks[0]?.id ?? "";
+  const house = useRef({ snapshot, settings, playlist, trackId });
+  house.current = { snapshot, settings, playlist, trackId };
+  useEffect(() => {
+    const tick = () => {
+      const { snapshot: world, settings: doc, playlist: list, trackId: id } = house.current;
+      if (!world || !doc) return;
+      const { display } = doc.settings;
+      soundTick({
+        pose: pose.current, awake: world.mode === "running", sounds: display.sound, volume: display.volume,
+        track: display.music ? list?.tracks.find((t) => t.id === id) ?? null : null, musicVolume: display.musicVolume,
+      });
+    };
+    const every = setInterval(tick, 80);
+    document.addEventListener("visibilitychange", tick);
+    return () => { clearInterval(every); document.removeEventListener("visibilitychange", tick); };
+  }, []);
+
+  // Shown at once; saved one at a time, so quick changes do not trip over each other.
+  const saving = useRef(Promise.resolve());
+  const changeSound = (display: Partial<SettingsDoc["settings"]["display"]>) => {
+    setSettings((doc) => doc && { ...doc, settings: { ...doc.settings, display: { ...doc.settings.display, ...display } } });
+    saving.current = saving.current.then(loadSettings)
+      .then((doc) => mutate("PATCH", "/v1/settings", { display }, { "If-Match": doc.etag })).then(refresh, refresh);
+  };
+
   const reducedMotion = useReducedMotion(settings?.settings.display.reducedMotion ?? "system");
 
   // He chatters through replies that arrive while you are here, never through the history.
@@ -137,16 +168,28 @@ function World() {
   const unread = messages.filter((m) => m.role === "creature" && !m.readAt).length;
   const setMode = (command: "pause" | "resume" | "reset_stop") => void mutate("POST", "/v1/world/mode", { mode: command }).then(refresh);
   const image = (id: string | null, revision: number) => (id && revision ? `/v1/artifacts/${id}/preview?revision=${revision}` : null);
-  const opened = artifacts.find((a) => a.id === open);
+  const opened = artifacts.find((a) => a.id === open?.id);
+  // The list is newest first. Drawings come from his easel; writing and games from his computer.
+  const paintings = artifacts.filter((a) => a.kind === "drawing");
+  const computer = artifacts.filter((a) => a.kind !== "drawing");
+  const shelf = open?.shelf && {
+    label: open.shelf === "easel" ? "His paintings" : "Made on his computer",
+    items: open.shelf === "easel" ? paintings : computer,
+    onPick: (id: string) => setOpen({ id, shelf: open.shelf }),
+  };
+  const show = (id: string) => setOpen({ id });
 
   const inspect = (spot: Spot) => {
-    if (spot === "easel" && snapshot.easelArt) setOpen(snapshot.easelArt);
-    else if (spot === "wall" && snapshot.wallArt) setOpen(snapshot.wallArt);
-    else if (spot === "desk" && note) setOpen(note.id);
+    // A blank canvas or an idle screen still opens on the newest thing, skipping a closed diary.
+    const painting = (spot === "wall" ? snapshot.wallArt : snapshot.easelArt) ?? (spot === "easel" ? paintings[0]?.id : null);
+    const made = computer.find((a) => a.id === project?.artifactId)
+      ?? computer.find((a) => showDiary || a.visibility !== "private") ?? computer[0];
+    if ((spot === "easel" || spot === "wall") && painting) setOpen({ id: painting, shelf: "easel" });
+    else if (spot === "desk" && made) setOpen({ id: made.id, shelf: "desk" });
     else setCue({
       creature: `${name} is ${snapshot.status}. Energy ${Math.round(snapshot.energy * 100)}%.`,
       easel: "His easel. A fresh canvas is waiting.", wall: "An empty frame, waiting for a finished painting.",
-      desk: "His little computer, where he writes.", window: "The window. The sky follows your clock.",
+      desk: "His little computer. Nothing made on it yet.", window: "The window. The sky follows your clock.",
       cushion: "His favourite cushion for naps.", shelf: "A shelf of tiny books he likes to browse.",
     }[spot] ?? "");
   };
@@ -178,10 +221,8 @@ function World() {
             {mode === "stopped"
               ? <button onClick={() => setMode("reset_stop")}>Reset stop</button>
               : <button className="danger" onClick={() => void mutate("POST", "/v1/world/stop").then(refresh)}>Stop</button>}
-            <button aria-label="His sounds" aria-pressed={settings.settings.display.sound}
-              onClick={() => void mutate("PATCH", "/v1/settings", { display: { sound: !settings.settings.display.sound } }, { "If-Match": settings.etag }).then(refresh, refresh)}>
-              {settings.settings.display.sound ? "🔊" : "🔇"}
-            </button>
+            <SoundMenu display={settings.settings.display} playlist={playlist} trackId={trackId} onOpen={loadMusic}
+              onChange={changeSound} />
             <button aria-label="Settings" aria-pressed={tab === "settings"} onClick={() => setTab(tab === "settings" ? "inbox" : "settings")}>⚙</button>
           </div>
         </header>
@@ -200,15 +241,15 @@ function World() {
             </button>
           ))}
         </nav>
-        {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={(id) => (id.startsWith("h_") ? setTab("home") : setOpen(id))} onChanged={() => void refresh()} />}
+        {tab === "inbox" && <Inbox chat={settings.chat} voice={settings.voice.available} speaking={speaking} requests={snapshot.requests} messages={messages} artifacts={artifacts} name={name} onOpen={(id) => (id.startsWith("h_") ? setTab("home") : show(id))} onChanged={() => void refresh()} />}
         {tab === "home" && <Home version={version} name={name} character={settings.settings.display.character}
           onLook={(id) => void mutate("PATCH", "/v1/settings", { display: { character: id } }, { "If-Match": settings.etag }).then(refresh, refresh)} />}
-        {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={setOpen} />}
+        {tab === "gallery" && <Gallery artifacts={artifacts} showDiary={showDiary} onOpen={show} />}
         {tab === "memories" && <Memories version={version} />}
         {tab === "activity" && <Activity version={version} />}
         {tab === "settings" && <SettingsPanel doc={settings} onChanged={() => void refresh()} />}
       </aside>
-      {opened && <Viewer key={opened.id} artifact={opened} showDiary={showDiary} onClose={() => setOpen(null)} />}
+      {opened && <Viewer artifact={opened} showDiary={showDiary} shelf={shelf || undefined} onClose={() => setOpen(null)} />}
     </div>
   );
 }

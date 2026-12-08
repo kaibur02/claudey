@@ -47,6 +47,9 @@ export interface Display {
   showDiary: boolean;
   sound: boolean;
   volume: number;
+  music: boolean;
+  musicVolume: number;
+  musicTrack: string;
   character: string;
 }
 

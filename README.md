@@ -154,6 +154,7 @@ Then connect what you like: `claudey providers`, `claudey voice setup`, `ops/rem
 | Guide | |
 |---|---|
 | [Running and developing](docs/running.md) | commands, backups, phone access, voice |
+| [Sound and music](docs/sound-and-music.md) | the sound menu, adding your own tracks |
 | [What you can ask](docs/commands.md) | how he decides, and where to tune him |
 | [AI providers](docs/providers.md) | connecting accounts, what is sent |
 | [His home](docs/extending-the-world.md) · [His looks](docs/character-pipeline.md) | changing the room and the character |

@@ -5,20 +5,50 @@ const preview = (a: GalleryItem, revision = a.revision) => `/v1/artifacts/${a.id
 
 function NoteText({ artifact, short, revision = artifact.revision }: { artifact: GalleryItem; short?: boolean; revision?: number }) {
   const [text, setText] = useState("");
-  useEffect(() => { void getText(preview(artifact, revision)).then(setText); }, [artifact.id, revision]);
+  useEffect(() => {
+    let stale = false;
+    void getText(preview(artifact, revision)).then((next) => { if (!stale) setText(next); });
+    return () => { stale = true; };
+  }, [artifact.id, revision]);
   return <pre className={short ? "thumb-text" : "note-text"}>{short ? text.replace(/^# /, "").slice(0, 160) : text}</pre>;
 }
 
-export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem; showDiary: boolean; onClose(): void }) {
-  const [peek, setPeek] = useState(false);
-  const [chosen, setChosen] = useState<number | null>(null);
-  const revision = chosen ?? artifact.revision;
+function Thumbnail({ artifact, showDiary }: { artifact: GalleryItem; showDiary: boolean }) {
+  if (artifact.kind === "app") return <span className="locked">▶ open</span>;
+  if (artifact.kind === "drawing") return <img src={preview(artifact)} alt="" loading="lazy" />;
+  if (artifact.visibility === "private" && !showDiary) return <span className="locked">diary</span>;
+  return <NoteText artifact={artifact} short />;
+}
+
+/** Everything he has made on his easel, or on his computer, as a row of little previews. */
+export interface Shelf { label: string; items: GalleryItem[]; onPick(id: string): void }
+
+function Strip({ shelf, current, showDiary }: { shelf: Shelf; current: string; showDiary: boolean }) {
+  const row = useRef<HTMLDivElement>(null);
+  useEffect(() => { row.current?.querySelector("[aria-current]")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [current]);
+  return (
+    <div className="strip" ref={row} role="group" aria-label={shelf.label}>
+      {shelf.items.map((item) => (
+        <button key={item.id} aria-current={item.id === current || undefined} onClick={() => shelf.onPick(item.id)}>
+          <span className="thumb"><Thumbnail artifact={item} showDiary={showDiary} /></span>
+          <span className="name">{item.title}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export function Viewer({ artifact, showDiary, shelf, onClose }: { artifact: GalleryItem; showDiary: boolean; shelf?: Shelf; onClose(): void }) {
+  // Remembered per piece, so moving along the shelf never carries a peek or a step over to the next one.
+  const [peeked, setPeeked] = useState("");
+  const [chosen, setChosen] = useState<{ id: string; revision: number } | null>(null);
+  const revision = chosen?.id === artifact.id ? chosen.revision : artifact.revision;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
-  const hidden = artifact.visibility === "private" && !showDiary && !peek;
+  const hidden = artifact.visibility === "private" && !showDiary && peeked !== artifact.id;
   const base = `/v1/artifacts/${artifact.id}/download`;
   return (
-    <dialog ref={dialog} className="viewer" onClose={onClose} aria-label={artifact.title}>
+    <dialog ref={dialog} className={shelf ? "viewer shelved" : "viewer"} onClose={onClose} aria-label={artifact.title}>
       <header>
         <h2>{artifact.title}</h2>
         <button onClick={onClose} aria-label="Close">✕</button>
@@ -26,18 +56,19 @@ export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem
       {hidden ? (
         <div className="private">
           <p>This is his diary. It is your world, so you can read it if you like.</p>
-          <button onClick={() => setPeek(true)}>Peek anyway</button>
+          <button onClick={() => setPeeked(artifact.id)}>Peek anyway</button>
         </div>
       ) : artifact.kind === "app" ? (
         // allow-scripts without allow-same-origin: it can run, but cannot touch this page or your sign-in.
-        <iframe className="app-frame" sandbox="allow-scripts allow-pointer-lock" src={`/v1/artifacts/${artifact.id}/run`} title={artifact.title} />
-      ) : artifact.kind === "drawing" ? <img src={preview(artifact, revision)} alt={artifact.title} />
-        : <NoteText artifact={artifact} revision={revision} />}
+        <iframe key={artifact.id} className="app-frame" sandbox="allow-scripts allow-pointer-lock" src={`/v1/artifacts/${artifact.id}/run`} title={artifact.title} />
+      ) : artifact.kind === "drawing" ? <img key={artifact.id} src={preview(artifact, revision)} alt={artifact.title} />
+        : <NoteText key={artifact.id} artifact={artifact} revision={revision} />}
+      {shelf && <Strip shelf={shelf} current={artifact.id} showDiary={showDiary} />}
       {!hidden && artifact.revision > 1 && (
         <label className="history">
           How it was made
           <input type="range" min={1} max={artifact.revision} value={revision} aria-valuetext={`step ${revision} of ${artifact.revision}`}
-            onChange={(e) => setChosen(Number(e.target.value))} />
+            onChange={(e) => setChosen({ id: artifact.id, revision: Number(e.target.value) })} />
           <span>{revision} / {artifact.revision}</span>
         </label>
       )}
@@ -68,10 +99,7 @@ export function Gallery({ artifacts, showDiary, onOpen }: { artifacts: GalleryIt
             {/* A written page is named by its own words, so what is read out matches what is shown. */}
             <button className="thumb" onClick={() => onOpen(artifact.id)} aria-label={showsWords(artifact) ? undefined : `Open ${artifact.title}`}>
               {showsWords(artifact) && <span className="sr-only">Open {artifact.title}: </span>}
-              {artifact.kind === "app" ? <span className="locked">▶ open</span>
-                : artifact.kind === "drawing" ? <img src={preview(artifact)} alt="" loading="lazy" />
-                : artifact.visibility === "private" && !showDiary ? <span className="locked">diary</span>
-                : <NoteText artifact={artifact} short />}
+              <Thumbnail artifact={artifact} showDiary={showDiary} />
             </button>
             <figcaption>
               <label>
