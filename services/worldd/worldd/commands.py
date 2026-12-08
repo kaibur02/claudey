@@ -169,7 +169,7 @@ ASKING = (r"\b(can you|could you|would you|will you|please|i want|i wanna|i'?d (
           r"would you be able to|are you able to|can u|build|code me|make (a|an)|make me|paint me|draw me|write me|time to|let'?s|how about|go (and )?(paint|draw|write)|wake up and)\b"
           r"|^\s*(paint|draw|write|sketch)\b")
 PAINT_WORDS = r"\b(paint(ing|ings)?|draw(ing|ings)?|picture|sketch|artwork|see (a|an|the|some))\b"
-WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write|haikus?|recipe|letter|field notes)\b"
+WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write|haikus?|field notes)\b"
 
 
 FURNITURE = r"(rug|plants?|cushion|easel|desk|bookshelf|furniture|cat bed|fish tank|lamp|sofa|couch|chair|table|shelf)"

@@ -3,7 +3,8 @@ import random
 
 from worldd import art, habits, providers, writing
 
-from conftest import patch
+from conftest import patch, run, run_until
+from mocks import ENABLE, adapters
 
 
 def waits(world, count=40):
@@ -67,3 +68,33 @@ def test_no_toy_without_a_helper(world):
 def test_a_toy_prompt_does_not_claim_the_owner_asked():
     text = providers.prompt_for({"context": {"tool": "build", "title": habits.TOYS[0][0], "idea": habits.TOYS[0][1]}})
     assert "your own idea" in text and "owner asked" not in text
+
+
+def test_he_invents_a_toy_and_a_failed_one_is_dropped_quietly(make_world):
+    launched = []
+    world = make_world(adapters=adapters(launched))
+    patch(world, ENABLE)
+    assert world._may_invent()
+    toy = next(c for c in world.candidates() if c["tool"] == "build")
+    world.candidates = lambda: [toy]
+    run_until(world, lambda: launched, limit=600)
+    context = launched[0].request["context"]
+    assert context["idea"] == dict(habits.TOYS)[context["title"]] and "request" not in context
+    said = len(world.messages()["messages"])
+    launched[0].result = {"status": "failed", "reason": "malformed_output"}
+    run(world, 120)
+    assert not world.state["projectId"] and len(world.messages()["messages"]) == said
+    assert not world._may_invent()  # not again for hours
+
+
+def test_a_finished_toy_is_kept(make_world):
+    launched = []
+    world = make_world(adapters=adapters(launched))
+    patch(world, ENABLE)
+    toy = next(c for c in world.candidates() if c["tool"] == "build")
+    world.candidates = lambda: [toy]
+    run_until(world, lambda: launched, limit=600)
+    page = "<!doctype html><html><body><canvas></canvas></body></html>"
+    launched[0].succeed([{"type": "computer.new", "args": {"title": "Toy", "html": page}}])
+    run_until(world, lambda: world.store.one("SELECT 1 FROM projects WHERE subject='toy' AND status='done'"), limit=600)
+    assert world.store.one("SELECT 1 FROM artifacts WHERE kind='app'")
