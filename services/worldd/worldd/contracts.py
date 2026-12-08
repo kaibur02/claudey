@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 
 class Strict(BaseModel):
@@ -122,8 +122,16 @@ class Personality(Strict):
 
 
 class Activity(Strict):
-    goalIntervalSec: Annotated[int, Field(ge=60, le=86400)] = 900
+    goalIntervalSec: Annotated[int, Field(ge=60, le=86400)] = 900  # the wait, or the shortest wait of a range
+    goalIntervalMaxSec: Annotated[int, Field(ge=0, le=86400)] = 0  # longest wait of a range; 0 means a fixed wait
     workStepSec: Annotated[int, Field(ge=3, le=600)] = 14
+    inventToys: bool = True  # now and then he thinks up a little game and builds it with the making-things helper
+
+    @model_validator(mode="after")
+    def _range_runs_upwards(self):
+        if self.goalIntervalMaxSec and self.goalIntervalMaxSec < self.goalIntervalSec:
+            raise ValueError("the longest wait must not be shorter than the shortest")
+        return self
 
 
 class Presence(Strict):

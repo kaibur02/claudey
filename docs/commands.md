@@ -19,7 +19,7 @@
 | Command | Does | Arguments |
 |---|---|---|
 | `paint` | A picture | `brief`, `title`, `subject` (closest built-in picture) |
-| `write` | A poem, story or ideas | `brief`, `title`, `kind` |
+| `write` | A poem, story, ideas, haiku, letter, recipe or field notes | `brief`, `title`, `kind` |
 | `build` | A game, tool, web page or 3D scene on his computer | `brief`, `title` |
 | `renovate` | Draws up a new look for his room, for you to approve | `brief`, `title` |
 | `go_to` | Walks somewhere | `station` (from the map) |

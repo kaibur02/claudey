@@ -11,7 +11,9 @@ export interface Action {
 
 export interface Activity {
   goalIntervalSec: number;
+  goalIntervalMaxSec: number;
   workStepSec: number;
+  inventToys: boolean;
 }
 
 export interface Artifact {

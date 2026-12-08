@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 from .art import SUBJECTS
 
 MAX_COMMANDS = 2
-WRITING = ("poem", "story", "ideas")  # his diary is his own; nobody orders an entry
+WRITING = ("poem", "story", "ideas", "haiku", "letter", "recipe", "notes")  # his diary is his own; nobody orders an entry
 
 
 class _Args(BaseModel):
@@ -44,7 +44,7 @@ class Paint(_Args):
 class Write(_Args):
     brief: str = Field(min_length=1, max_length=400)
     title: str | None = Field(None, max_length=60)
-    kind: Literal["poem", "story", "ideas"] = "poem"
+    kind: Literal["poem", "story", "ideas", "haiku", "letter", "recipe", "notes"] = "poem"
 
 
 class Build(_Args):
@@ -152,18 +152,24 @@ def read_answer(text: str) -> tuple[str, list[Call]]:
 # --- reading a message without a model ------------------------------------------------------------------
 
 SUBJECT_HINTS = {
+    "balloons": r"balloons?",
+    "mushrooms": r"mushrooms?|toadstools?",
+    "fish": r"fish(es)?|pond|aquarium|koi",
+    "planet": r"planets?|saturn|space|galaxy|rocket",
+    "mountains": r"mountains?|peaks?|alps",
+    "blossom": r"blossoms?|trees?|forest|autumn|spring",
     "sea": r"sunsets?|sea|ocean|beach|boats?|waves?|sunrise|lake|water",
-    "night": r"night|stars?|moon|space|galaxy",
+    "night": r"night|stars?|moon",
     "flowers": r"flowers?|roses?|bouquet|garden|jar|plant",
     "swirl": r"swirls?|pinwheel|spiral|yourself|self.portrait|abstract",
-    "meadow": r"meadow|hills?|fields?|grass|trees?|forest|mountains?|house",
+    "meadow": r"meadow|hills?|fields?|grass|house",
     "rain": r"rain|rainy|storm|clouds?",
 }
 ASKING = (r"\b(can you|could you|would you|will you|please|i want|i wanna|i'?d (like|love)|i would (like|love)|"
           r"would you be able to|are you able to|can u|build|code me|make (a|an)|make me|paint me|draw me|write me|time to|let'?s|how about|go (and )?(paint|draw|write)|wake up and)\b"
           r"|^\s*(paint|draw|write|sketch)\b")
 PAINT_WORDS = r"\b(paint(ing|ings)?|draw(ing|ings)?|picture|sketch|artwork|see (a|an|the|some))\b"
-WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write)\b"
+WRITE_WORDS = r"\b(poem|poetry|story|stories|ideas|write|haikus?|recipe|letter|field notes)\b"
 
 
 FURNITURE = r"(rug|plants?|cushion|easel|desk|bookshelf|furniture|cat bed|fish tank|lamp|sofa|couch|chair|table|shelf)"
@@ -220,7 +226,8 @@ def read_locally(body: str) -> list[Call]:
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", body.strip()) if s.strip()]
     brief = " ".join(s for s in sentences if re.search(relevant, s.lower()))[:240] or body.strip()[:240]
     if re.search(WRITE_WORDS, low) and not re.search(r"\b(paint|draw|picture)", low):
-        kind = "story" if "stor" in low else "ideas" if "ideas" in low else "poem"
+        kind = next((k for k, w in (("haiku", "haiku"), ("recipe", "recipe"), ("letter", "letter"), ("notes", "field notes"),
+                                    ("story", "stor"), ("ideas", "ideas")) if w in low), "poem")
         return [Call("write", Write(brief=brief, title=_title(body), kind=kind))]
     if re.search(PAINT_WORDS, low):
         return [Call("paint", Paint(brief=brief, title=_title(body), subject=closest_subject(low)))]

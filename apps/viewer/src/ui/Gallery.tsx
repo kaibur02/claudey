@@ -58,13 +58,16 @@ export function Viewer({ artifact, showDiary, onClose }: { artifact: GalleryItem
 export function Gallery({ artifacts, showDiary, onOpen }: { artifacts: GalleryItem[]; showDiary: boolean; onOpen(id: string): void }) {
   const [selected, setSelected] = useState<string[]>([]);
   if (!artifacts.length) return <div className="scroll"><p className="empty">Nothing made yet. Give him a minute or two.</p></div>;
+  const showsWords = (a: GalleryItem) => a.kind === "note" && (a.visibility !== "private" || showDiary);
   const toggle = (id: string) => setSelected((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
   return (
     <>
       <div className="scroll gallery">
         {artifacts.map((artifact) => (
           <figure key={artifact.id}>
-            <button className="thumb" onClick={() => onOpen(artifact.id)} aria-label={`Open ${artifact.title}`}>
+            {/* A written page is named by its own words, so what is read out matches what is shown. */}
+            <button className="thumb" onClick={() => onOpen(artifact.id)} aria-label={showsWords(artifact) ? undefined : `Open ${artifact.title}`}>
+              {showsWords(artifact) && <span className="sr-only">Open {artifact.title}: </span>}
               {artifact.kind === "app" ? <span className="locked">▶ open</span>
                 : artifact.kind === "drawing" ? <img src={preview(artifact)} alt="" loading="lazy" />
                 : artifact.visibility === "private" && !showDiary ? <span className="locked">diary</span>

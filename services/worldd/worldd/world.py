@@ -16,7 +16,7 @@ import time
 from datetime import timedelta
 from pathlib import Path
 
-from . import art, characters, chat, commands, decor, dialogue, room, writing
+from . import art, characters, chat, commands, decor, dialogue, habits, room, writing
 from .actions import Tools
 from .artifacts import Blobs
 from .broker import LOCAL, Adapter, Broker, default_adapters
@@ -31,6 +31,7 @@ STEP_MS = 50  # 20 Hz fixed step
 MAX_CATCHUP_MS = 2000
 WALK_SPEED = 0.85  # m/s
 PERSIST_EVERY_MS = 30_000
+TOY_GAP = timedelta(hours=6)
 MIN_FREE_BYTES = 200 * 1024 * 1024
 REPLY_DELAY_MS = 2500
 MAX_STEP_ATTEMPTS = 3
@@ -441,8 +442,11 @@ class World:
                     self._go(spot, intent, text)
                 else:
                     s["until"] = now + rng.randint(15_000, 45_000)
-                    s["creature"]["expression"] = rng.choice(["content", "happy", "curious"])
-                    self._status("pottering about")
+                    doing, expression, gesture = rng.choice(habits.HERE)
+                    s["creature"]["expression"] = expression
+                    if gesture:
+                        self._gesture(gesture, 2200, expression)
+                    self._status(doing)
 
     def _go(self, station: str, intent: str, status: str) -> None:
         c = self.state["creature"]
@@ -480,6 +484,8 @@ class World:
         station, intent = c["station"], c["intent"]
         c["heading"] = self.map.stations[station]["facing"]
         doing = self.map.stations[station].get("potter", {}).get("doing")
+        if station in habits.AT:
+            doing = self.rng("at", station, now).choice([doing or habits.AT[station][0], *habits.AT[station]])
         if intent in ("work", "sit"):
             c["activity"], c["expression"] = intent, "thoughtful"
             s["nextStepAt"] = now + 3000
@@ -497,7 +503,7 @@ class World:
         else:
             c["activity"], c["expression"] = "idle", "content"
             s["until"] = now + 12_000
-            self._status("pottering about")
+            self._status(doing or "pottering about")
         self.persist()
 
     # --- choosing what to do -------------------------------------------------------------------------
@@ -525,9 +531,24 @@ class World:
                 }
                 out.append({"tool": tool, "subject": subject, "score": round(sum(factors.values()), 3),
                             "factors": {k: round(v, 3) for k, v in factors.items()}})
+        if self._may_invent():
+            factors = {"trait": 0.5 + 0.2 * traits.playfulness, "treat": 0.35,  # rare, so keen when it can
+                       "preference": 0.7 * preferences.get("tool:build", 0),
+                       "tired": -0.5 if energy < 0.25 else 0.0, "whim": rng.uniform(0, 0.45)}
+            out.append({"tool": "build", "subject": "toy", "score": round(sum(factors.values()), 3),
+                        "factors": {k: round(v, 3) for k, v in factors.items()}})
         out.append({"tool": "rest", "subject": "nap", "factors": {"tired": round(2.6 * (0.55 - energy), 3)},
                     "score": round(2.6 * (0.55 - energy), 3)})
         return sorted(out, key=lambda item: item["score"], reverse=True)
+
+    def _may_invent(self) -> bool:
+        """A toy of his own costs a helper job, so only when one can start now, and not often."""
+        if not self.settings.doc.activity.inventToys or self.broker.waiting_reason():
+            return False
+        if self.settings.doc.limits.onlyWhileWatched and not self.presence.observed:
+            return False
+        last = self.store.one("SELECT created_at FROM projects WHERE tool='build' AND subject='toy' ORDER BY rowid DESC LIMIT 1")
+        return not last or self.clock.utc() - parse(last["created_at"]) >= TOY_GAP
 
     def _decide(self) -> None:
         started = time.monotonic()
@@ -538,8 +559,9 @@ class World:
         top = max((k for k in best["factors"] if k != "whim"), key=lambda k: best["factors"][k], default="whim")
         reason = f"{best['tool']}:{best['subject']} (mostly {top})" + (f"; local fallback: {fallback}" if fallback else "")
         s["decision"] += 1
-        interval = self.settings.doc.activity.goalIntervalSec * 1000
-        s["nextGoalAt"] = now + int(interval * self.rng("jitter", s["decision"]).uniform(0.8, 1.2))
+        pace = self.settings.doc.activity
+        shortest, longest = pace.goalIntervalSec, pace.goalIntervalMaxSec or pace.goalIntervalSec
+        s["nextGoalAt"] = now + int(self.rng("jitter", s["decision"]).uniform(shortest, longest) * 1000)
         with self.store.write():
             self.broker.record_run("planning", LOCAL, reason, "succeeded", int((time.monotonic() - started) * 1000))
             if best["tool"] != "rest":
@@ -643,7 +665,8 @@ class World:
         if tool == "paint":
             named, steps, choices = art.plan(rng, subject, preferences)
         elif tool == "build":  # one step, and only a helper can do it
-            named, steps, choices = "A little something", [{"label": "writing the code", "type": "computer.new", "args": {}}], {}
+            named, idea = rng.choice(habits.TOYS) if subject == "toy" else ("A little something", None)
+            steps, choices = [{"label": "writing the code", "type": "computer.new", "args": {}}], {"idea": idea} if idea else {}
         elif tool == "renovate":
             named, steps, choices = "A new look", [{"label": "sketching ideas", "type": "home.propose", "args": {}}], {}
         else:
@@ -737,7 +760,7 @@ class World:
             tx.execute("UPDATE projects SET status='deferred', updated_at=? WHERE id=?", (self.clock.iso(), project["id"]))
             if again:
                 tx.execute("UPDATE requests SET status='queued', project_id=NULL WHERE project_id=?", (project["id"],))
-            else:
+            elif project["subject"] != "toy":  # his own idea: drop it quietly, nobody was waiting
                 tx.execute("UPDATE requests SET status='cancelled' WHERE project_id=?", (project["id"],))
                 doing_what = "planning" if project["tool"] == "renovate" else "building"
                 self._insert_message(tx, "creature", f"I couldn't finish {doing_what} “{project['title']}”: {said}. "
@@ -824,6 +847,8 @@ class World:
             context["kind"] = writing.KINDS.get(project["subject"], "a short piece")
         if project["tool"] == "renovate":
             context["layout"] = decor.describe(self.map_doc)
+        if project["subject"] == "toy":
+            context["idea"] = dict(habits.TOYS).get(project["title"], "a tiny toy")
         asked = self._request_for(project["id"])
         if asked:
             context["request"] = asked["brief"]
@@ -995,7 +1020,8 @@ class World:
             for row in rows:
                 tool = json.loads(row["tags"])[0]
                 counts[tool] = counts.get(tool, 0) + 1
-            made = ", ".join(f"{n} {'pictures' if t == 'paint' else 'pieces of writing'}" for t, n in sorted(counts.items()))
+            names = {"paint": "pictures", "notebook": "pieces of writing", "build": "things on the computer"}
+            made = ", ".join(f"{n} {names.get(t, 'things')}" for t, n in sorted(counts.items()))
             self.memory.add("reflection", f"Lately I made {made}.", sources=[r["id"] for r in rows], confidence=0.6)
             self.broker.record_run("reflection", LOCAL, f"looked back over {len(rows)} finished things",
                                    "succeeded", int((time.monotonic() - started) * 1000))
@@ -1208,7 +1234,7 @@ class World:
         tx.audit("settings.changed", {"rev": rev, "keys": sorted(patch)})
         tx.emit("settings.changed", {"revision": rev})
         if new.activity != old.activity:
-            interval = new.activity.goalIntervalSec * 1000
+            interval = max(new.activity.goalIntervalSec, new.activity.goalIntervalMaxSec) * 1000
             self.state["nextGoalAt"] = min(self.state["nextGoalAt"], self.state["world_ms"] + interval)
             self.state["nextStepAt"] = min(self.state["nextStepAt"],
                                            self.state["world_ms"] + new.activity.workStepSec * 1000)

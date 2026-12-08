@@ -131,11 +131,30 @@ def test_s04_work_appears_in_the_gallery_and_downloads(session):
     _, page, _ = session
     page.get_by_role("button", name="Gallery").click()
     sync_api.expect(page.locator(".gallery figure").first).to_be_visible(timeout=240_000)  # he may take a 90 s nap before his first project
-    page.locator(".gallery .thumb").first.click()
+    finished = page.locator(".gallery figure", has_not_text="(in progress)")  # a page just opened is still blank
+    sync_api.expect(finished.first).to_be_visible(timeout=240_000)
+    finished.first.locator(".thumb").click()
     with page.expect_download() as download:
         page.locator("dialog a", has_text="Save").last.click()
     assert Path(download.value.path()).stat().st_size > 0
     page.get_by_role("button", name="Close").click()
+
+
+def test_the_wait_between_projects_takes_a_number_or_a_range(session, daemon):
+    _, page, _ = session
+    page.get_by_role("button", name="Settings").click()
+    box, save = page.get_by_label("Minutes between projects"), page.get_by_role("button", name="Save changes")
+    box.fill("45-")  # half typed: kept as typed, and not saveable
+    sync_api.expect(box).to_have_value("45-")
+    sync_api.expect(save).to_be_disabled()
+    for typed, shown, wait in (("45 - 85", "45-85", (2700, 5100)), ("15", "15", (900, 0))):
+        box.fill(typed)
+        save.click()
+        sync_api.expect(box).to_have_value(shown)
+        sync_api.expect(save).to_be_disabled()
+        activity = daemon.api("GET", "/v1/settings")[0]["settings"]["activity"]
+        assert (activity["goalIntervalSec"], activity["goalIntervalMaxSec"]) == wait
+    page.get_by_role("button", name="Settings").click()  # close it again for the next test
 
 
 def test_s06_settings_change_applies_live_and_stale_edits_are_reported(session, daemon):

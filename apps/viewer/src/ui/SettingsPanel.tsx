@@ -10,6 +10,17 @@ const PROFILE_HELP: Record<string, string> = {
 };
 const ROLES = { planning: "Choosing what to do", dialogue: "Talking to you", reflection: "Looking back", creative_design: "Making things" } as const;
 
+/** "15" is a fixed wait, "45-85" a random one between the two. Minutes in, seconds out. */
+function readWait(text: string): { goalIntervalSec: number; goalIntervalMaxSec: number } | null {
+  const match = /^\s*(\d{1,4})\s*(?:(?:-|–|—|to)\s*(\d{1,4})\s*)?$/i.exec(text);
+  if (!match) return null;
+  const low = Number(match[1]), high = Number(match[2] ?? match[1]);
+  if (low < 1 || high > 1440 || low > high) return null;
+  return { goalIntervalSec: low * 60, goalIntervalMaxSec: high > low ? high * 60 : 0 };
+}
+const showWait = ({ goalIntervalSec: low, goalIntervalMaxSec: high }: Settings["activity"]) =>
+  `${Math.round(low / 60)}${high ? `-${Math.round(high / 60)}` : ""}`;
+
 /** Only the fields that changed, so the profile's own defaults still apply. */
 function difference(before: any, after: any): any {
   const out: Record<string, unknown> = {};
@@ -26,7 +37,9 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
   const [draft, setDraft] = useState<Draft>(doc.settings);
   const [note, setNote] = useState("");
   const [base, setBase] = useState(doc);
-  const dirty = Object.keys(difference(base.settings, draft)).length > 0;
+  const [typed, setTyped] = useState<string | null>(null); // the wait box while it is being edited
+  const badWait = typed !== null && !readWait(typed);
+  const dirty = badWait || Object.keys(difference(base.settings, draft)).length > 0;
   // Pick up changes made elsewhere unless there are unsaved edits here.
   useEffect(() => { if (!dirty) { setBase(doc); setDraft(doc.settings); } }, [doc.revision]);
 
@@ -42,12 +55,14 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
       const result = await mutate<{ revision: number; settings: Settings }>("PATCH", "/v1/settings", patch, { "If-Match": base.etag });
       setBase({ ...base, settings: result.settings, revision: result.revision, etag: base.etag.replace(/-\d+"$/, `-${result.revision}"`) });
       setDraft(result.settings);
+      setTyped(null);
       setNote("Saved. It applies from his next decision.");
       onChanged();
     } catch (problem) {
       if (problem instanceof ApiError && problem.status === 412) {
         setBase(doc);
         setDraft(doc.settings);
+        setTyped(null);
         setNote("Settings changed somewhere else. They have been reloaded; please make your change again.");
         onChanged();
       } else setNote((problem as Error).message);
@@ -88,7 +103,19 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
         </fieldset>
         <fieldset>
           <legend>Pace and visits</legend>
-          {number("activity.goalIntervalSec", "Minutes between projects", draft.activity.goalIntervalSec, 1, 1440, 60)}
+          <label className="row">Minutes between projects
+            <input type="text" value={typed ?? showWait(draft.activity)} aria-invalid={badWait} aria-describedby="wait-help"
+              onChange={(e) => {
+                setTyped(e.target.value);
+                const wait = readWait(e.target.value);
+                if (wait) setDraft((current) => ({ ...current, activity: { ...current.activity, ...wait } }));
+              }}
+              onBlur={() => { if (!badWait) setTyped(null); }} />
+          </label>
+          <p className={badWait ? "warning" : "help"} id="wait-help">
+            {badWait ? "Type minutes from 1 to 1440, such as 15 or 45-85." : "A set time like 15, or a range like 45-85 for a random wait each time."}
+          </p>
+          {check("activity.inventToys", "He may invent little games himself (uses the making-things helper)", draft.activity.inventToys)}
           {number("activity.workStepSec", "Seconds per creative step", draft.activity.workStepSec, 3, 600)}
           {check("presence.greet", "Wave when you arrive", draft.presence.greet)}
           {number("presence.greetCooldownSec", "Minutes between greetings", draft.presence.greetCooldownSec, 0, 1440, 60)}
@@ -167,7 +194,7 @@ export function SettingsPanel({ doc, onChanged }: { doc: SettingsDoc; onChanged(
       </div>
       <div className="bar">
         <span role="status">{note}</span>
-        <button className="primary" disabled={!dirty} onClick={() => void apply(difference(base.settings, draft))}>Save changes</button>
+        <button className="primary" disabled={!dirty || badWait} onClick={() => void apply(difference(base.settings, draft))}>Save changes</button>
       </div>
     </>
   );

@@ -99,3 +99,15 @@ See [docs/providers.md](providers.md).
 | `tests` | acceptance tests named by story (S01–S10), contracts, browser tests |
 | `services/runner`, `training` | reserved for later milestones (code runner, motion learning) |
 | `docs` | acceptance report and reference art |
+
+## His pace and what he does on his own
+
+**Settings → Pace and visits → Minutes between projects** takes a set time (`15`) or a range (`45-85`),
+which gives a new random wait each time. The wait counts from when he starts something. Choosing a
+profile replaces it with that profile's set time.
+
+On his own he paints twelve subjects, writes poems, stories, ideas, diary pages, haiku, letters,
+recipes and field notes, naps, and has small habits around the room. If a making-things helper is set
+up he may also invent a little game: at most one every six hours, within your limits for outside
+services, and only while you watch if that box is ticked. Untick "He may invent little games himself"
+to stop it. The list of ideas is in `services/worldd/worldd/habits.py`.

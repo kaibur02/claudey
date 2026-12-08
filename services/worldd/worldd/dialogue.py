@@ -7,11 +7,15 @@ import re
 from .art import SUBJECTS
 
 SUBJECT_WORDS = {
-    "meadow": r"meadows?|hills?|fields?", "night": r"night|stars?|moon|space", "flowers": r"flowers?|bouquet|jar",
+    "balloons": r"balloons?", "mushrooms": r"mushrooms?|toadstools?", "fish": r"fish(es)?|pond|aquarium|koi",
+    "planet": r"planets?|saturn|space|galaxy|rocket", "mountains": r"mountains?|peaks?",
+    "blossom": r"blossoms?|trees?|forest",
+    "meadow": r"meadows?|hills?|fields?", "night": r"night|stars?|moon", "flowers": r"flowers?|bouquet|jar",
     "swirl": r"swirls?|pinwheel|spiral|yourself|self.portrait", "sea": r"sea|ocean|sunset|boats?|beach",
     "rain": r"rain(y)?|window|city|town",
 }
-WRITE_WORDS = {"poem": r"poems?|poetry", "story": r"story|stories|tale", "ideas": r"ideas?", "diary": r"diary|journal"}
+WRITE_WORDS = {"haiku": r"haikus?", "letter": r"letters?", "recipe": r"recipes?", "notes": r"field notes",
+               "poem": r"poems?|poetry", "story": r"story|stories|tale", "ideas": r"ideas?", "diary": r"diary|journal"}
 
 
 def _has(pattern: str, text: str) -> bool:

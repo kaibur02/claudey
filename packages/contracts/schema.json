@@ -54,12 +54,24 @@
   "Activity": {
    "additionalProperties": false,
    "properties": {
+    "goalIntervalMaxSec": {
+     "default": 0,
+     "maximum": 86400,
+     "minimum": 0,
+     "title": "Goalintervalmaxsec",
+     "type": "integer"
+    },
     "goalIntervalSec": {
      "default": 900,
      "maximum": 86400,
      "minimum": 60,
      "title": "Goalintervalsec",
      "type": "integer"
+    },
+    "inventToys": {
+     "default": true,
+     "title": "Inventtoys",
+     "type": "boolean"
     },
     "workStepSec": {
      "default": 14,
@@ -739,7 +751,9 @@
     "activity": {
      "$ref": "#/$defs/Activity",
      "default": {
+      "goalIntervalMaxSec": 0,
       "goalIntervalSec": 900,
+      "inventToys": true,
       "workStepSec": 14
      }
     },

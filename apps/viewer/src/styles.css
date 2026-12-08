@@ -111,7 +111,7 @@ h3 { font-size: 0.95rem; margin: 14px 0 2px; }
 .settings fieldset { border: 2px solid var(--line); border-radius: 16px; margin: 0 0 12px; padding: 0.6rem 0.8rem; min-width: 0; }
 .settings legend { font-weight: 800; padding: 0 0.3rem; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 4px 0; font-size: 0.9rem; }
-.row input[type="number"] { width: 6rem; }
+.row input[type="number"], .row input[type="text"] { width: 6rem; }
 .row select { max-width: 12rem; }
 .profiles { display: flex; flex-wrap: wrap; gap: 6px; }
 .help { color: var(--soft); font-size: 0.82rem; margin-top: 6px; }
@@ -137,3 +137,5 @@ h3 { font-size: 0.95rem; margin: 14px 0 2px; }
 .chat-note { margin: 0; padding: 6px 14px 0; font-size: 0.8rem; opacity: 0.75; }
 .chat-note a { color: inherit; }
 .warning { margin: 0.3rem 0; padding: 0.5rem 0.7rem; border-radius: 12px; background: #fff0d6; border: 2px solid #e8b765; color: #5a3a10; font-size: 0.85rem; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

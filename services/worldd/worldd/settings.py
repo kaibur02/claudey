@@ -10,14 +10,14 @@ from .db import Store, dumps
 from .errors import WorldError
 
 PROFILES: dict[str, dict] = {
-    "Offline": {"activity": {"goalIntervalSec": 900, "workStepSec": 14},
+    "Offline": {"activity": {"goalIntervalSec": 900, "goalIntervalMaxSec": 0, "workStepSec": 14},
                 "routes": {"planning": "local.rules", "dialogue": "local.rules",
                            "reflection": "local.rules", "creative_design": "local.rules"},
                 "limits": {"maxCloudAttempts": 0, "maxConcurrentCloud": 0, "maxWorkerMsPerWindow": 0}},
-    "Eco": {"activity": {"goalIntervalSec": 2700, "workStepSec": 30}, "display": {"quality": "low"}},
-    "Balanced": {"activity": {"goalIntervalSec": 900, "workStepSec": 14}, "display": {"quality": "high"}},
-    "Creative": {"activity": {"goalIntervalSec": 240, "workStepSec": 8}, "display": {"quality": "high"}},
-    "Sleep": {"activity": {"goalIntervalSec": 21600, "workStepSec": 60}, "presence": {"greet": True}},
+    "Eco": {"activity": {"goalIntervalSec": 2700, "goalIntervalMaxSec": 0, "workStepSec": 30}, "display": {"quality": "low"}},
+    "Balanced": {"activity": {"goalIntervalSec": 900, "goalIntervalMaxSec": 0, "workStepSec": 14}, "display": {"quality": "high"}},
+    "Creative": {"activity": {"goalIntervalSec": 240, "goalIntervalMaxSec": 0, "workStepSec": 8}, "display": {"quality": "high"}},
+    "Sleep": {"activity": {"goalIntervalSec": 21600, "goalIntervalMaxSec": 0, "workStepSec": 60}, "presence": {"greet": True}},
     "Custom": {},
 }
 

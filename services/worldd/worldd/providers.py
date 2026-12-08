@@ -129,6 +129,8 @@ def prompt_for(request: dict) -> str:
             "Keep solid things apart, off the places where he stands, and inside the floor. Things taller than 1 m "
             "must have z of 1.3 or less. Wall items go at z = minZ (back) or x = minX (left).")
     if c["tool"] == "build":
+        if c.get("idea"):
+            asked = f"This is your own idea, nobody asked for it: {c['idea']}. Keep it small and delightful.\n"
         return asked + (
             f"Title: \"{c['title']}\". Put one complete HTML document in \"html\", with all CSS and JavaScript inline.\n"
             "Nothing can be loaded or sent: no external scripts, styles, fonts, images or links, and no fetch. "
