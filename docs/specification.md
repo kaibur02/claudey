@@ -20,7 +20,7 @@ Build a small, persistent world around one expressive creature. He can decide wh
 
 **Scope boundary.** The creature works within his world and virtual apps. The MVP excludes desktop overlays, access to the owner’s Hyprland session, hosted operation and multiple owners. A later VM can isolate generated programs. Motivation, personality and feelings are simulated state that shapes behavior.
 
-**Reference.** The [source conversation](chatgpt-conversation://6b164409-0284-83ec-a664-0793ec95e10d) covers the pivot from desktop interaction, learning and the custom body, the independent browser world, subscriptions and live customization. The team can start the offline slice when the owner approves this scope. Sections 16–18 identify decisions, implementation contracts and the first end-to-end fixture.
+**Reference.** The source conversation covered the pivot from desktop interaction, learning and the custom body, the independent browser world, subscriptions and live customization. The team can start the offline slice when the owner approves this scope. Sections 16–18 identify decisions, implementation contracts and the first end-to-end fixture.
 
 ## 2 User stories and acceptance
 
